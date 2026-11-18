@@ -120,7 +120,7 @@ void COverview::renderSearch(PHLMONITOR monitor, float renderScale) {
 
     // The easter egg's frame takes the same band (KeyboardCat::bandL), so the
     // strip makes room for it the way it does for results.
-    const float TARGET = Search::bandTarget(m_search, FRAME, monitor);
+    const float TARGET = std::max(Search::bandTarget(m_search, FRAME, monitor), Hyprdrive::AppGrid::bandL(monitor, overviewResultsBudgetL(m_search, monitor, std::max<size_t>(1, monitor->m_activeWorkspace ? overviewMainGridWindows(m_search, monitor->m_activeWorkspace, monitor).size() : 0)), overviewResultsBudgetL(m_search, monitor, 0), resultsBand->value()));
     if (std::abs(resultsBand->goal() - TARGET) > 0.5F)
         *resultsBand = TARGET;
 
@@ -132,7 +132,7 @@ void COverview::renderSearch(PHLMONITOR monitor, float renderScale) {
     if (std::abs(resultsWidth->goal() - WIDTH_TARGET) > 0.5F)
         *resultsWidth = WIDTH_TARGET;
 
-    if (const float DOCKGOAL = Search::dockGoal(FRAME); std::abs(searchDock->goal() - DOCKGOAL) > 0.01F)
+    if (const float DOCKGOAL = Search::dockGoal(FRAME) > 0.F || Hyprdrive::AppGrid::isOpen(monitor) ? 1.F : 0.F; std::abs(searchDock->goal() - DOCKGOAL) > 0.01F)
         *searchDock = DOCKGOAL;
 
     // The strip ran first this frame and said how far its label needs the pill

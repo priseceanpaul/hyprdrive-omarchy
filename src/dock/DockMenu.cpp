@@ -985,6 +985,10 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
         above               = BELOWY + plate.height + EDGE > MONH && ABOVEY >= EDGE;
         plate.y             = above ? std::round(ABOVEY) : std::round(BELOWY);
         plate.y             = std::clamp(plate.y, EDGE, std::max(EDGE, MONH - plate.height - EDGE));
+    } else if (M.floating) {
+        plate.y = std::round(M.anchor.y + M.anchor.height + MENU_GAP * SCALE);
+        if (plate.y + plate.height > monitor->m_size.y * SCALE - EDGE)
+            plate.y = std::round(M.anchor.y - MENU_GAP * SCALE - plate.height);
     }
     plate.x           = std::clamp(plate.x, EDGE, std::max(EDGE, monitor->m_size.x * SCALE - plate.width - EDGE));
     plate.y           = std::max(EDGE, plate.y);
