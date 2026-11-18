@@ -3,6 +3,7 @@
 #include "StackParts.hpp"
 #include "Ime.hpp"
 #include "TextInputUtf8.hpp"
+#include "Crystal.hpp"
 #include "MotionCurves.hpp"
 
 using namespace StacksDetail;
@@ -249,7 +250,8 @@ namespace Hyprdrive::Stacks {
                 border.borderSize    = std::max(1, Config::getValue<int>("general:border_size"));
                 border.round         = sc<int>(std::round(GRID_RADIUS() * SCALE));
                 border.roundingPower = 2.F;
-                if (drawableBox(border.box))
+                // (crystal: the glass's own rim is the outline)
+                if (drawableBox(border.box) && !Hyprdrive::Crystal::enabled())
                     g_pHyprRenderer->addPassElement(makeUnique<CBorderPassElement>(border));
             }
 

@@ -120,6 +120,7 @@ using namespace Hyprutils::String;
 #include "HotCorner.hpp"
 #include "Ripple.hpp"
 #include "BarTint.hpp"
+#include "Crystal.hpp"
 #include "KeyboardOwner.hpp"
 #include "BorderFade.hpp"
 
