@@ -99,11 +99,11 @@ inline constexpr float SEARCH_DIV_GAPL     = 14.F;
 inline constexpr float SEARCH_INSP_WL      = 280.F;
 inline constexpr float SEARCH_INSP_MID_WL  = 340.F; // 2 result columns
 inline constexpr float SEARCH_INSP_WIDE_WL = 400.F; // 1 result column
-inline constexpr float SEARCH_COL_FLEX[3]  = {1.F, 1.45F, 1.F};
+inline constexpr float SEARCH_COL_FLEX[4]  = {1.F, 1.3F, 1.1F, 1.F};
 inline constexpr float SEARCH_COL_HIDE_WL  = 8.F;
 
 struct SSearchColWidths {
-    float col[3]    = {};
+    float col[4]    = {};
     float inspector = SEARCH_INSP_WL;
     float container = 0.F;
     int   visible   = 0;
@@ -112,7 +112,7 @@ struct SSearchColWidths {
 inline uint8_t overviewSearchColMask(const std::vector<SSearchSection>& sections) {
     uint8_t mask = 0;
     for (const auto& sec : sections) {
-        if (!sec.rows.empty() && sec.column >= 0 && sec.column < 3)
+        if (!sec.rows.empty() && sec.column >= 0 && sec.column < 4)
             mask |= static_cast<uint8_t>(1u << sec.column);
     }
     return mask;
@@ -127,7 +127,7 @@ inline SSearchColWidths overviewSearchColWidths(float containerWL, uint8_t mask,
     w.container = containerWL;
     int   n    = 0;
     float flex = 0.F;
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 4; ++i) {
         if (mask & (1u << i)) {
             ++n;
             flex += SEARCH_COL_FLEX[i];
@@ -144,7 +144,7 @@ inline SSearchColWidths overviewSearchColWidths(float containerWL, uint8_t mask,
         w.inspector        = 0.F;
         if (flex <= 0.F)
             return w;
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < 4; ++i) {
             if (mask & (1u << i))
                 w.col[i] = INNER * (SEARCH_COL_FLEX[i] / flex);
         }
@@ -168,7 +168,7 @@ inline SSearchColWidths overviewSearchColWidths(float containerWL, uint8_t mask,
     w.inspector   = insp;
     if (flex <= 0.F)
         return w;
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 4; ++i) {
         if (mask & (1u << i))
             w.col[i] = inner * (SEARCH_COL_FLEX[i] / flex);
     }

@@ -21,7 +21,7 @@ struct SSearchLayoutInputs {
     float                          nudge = 0.F; // pillNudge->value(): rendered px the pill is lifted for a strip label
     float                          band = 0.F;  // X21/X23: resultsBand->value()
     float                          width = 0.F; // animated container width
-    float                          colW[3] = {};
+    float                          colW[4] = {};
     float                          inspectorW = SEARCH_INSP_WL;
     // The published pill row is kept, not recomputed, when the pill culls: that
     // frame has no answer of its own and the grid must not be told it does.

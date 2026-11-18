@@ -204,9 +204,9 @@ inline void overviewAddTagRows(std::vector<SSearchRow>& rows, const std::string&
             const auto ITEM = SearchBackend::fileItemForPath(H.id.substr(5));
             if (!ITEM)
                 continue;
-            row    = SSearchRow{ITEM->name, "", ITEM->icon, "", nullptr, {}, *ITEM, 1};
-            group  = [](const SSearchRow& r) { return r.column == 1; };
-            column = 1;
+            column = overviewFileColumn(*ITEM);
+            row    = SSearchRow{ITEM->name, "", ITEM->icon, "", nullptr, {}, *ITEM, column};
+            group  = [column](const SSearchRow& r) { return r.column == column; };
         } else if (H.id.starts_with("menu:")) {
             if (!menu)
                 continue;
@@ -240,6 +240,10 @@ inline void overviewAddTagRows(std::vector<SSearchRow>& rows, const std::string&
             at = lastOfGroup != SIZE_MAX ? lastOfGroup + 1 : H.id.starts_with("app:") ? 0 : lastBefore != SIZE_MAX ? lastBefore + 1 : 0;
         rows.insert(rows.begin() + static_cast<std::ptrdiff_t>(at), std::move(row));
     }
+}
+
+inline int overviewFileColumn(const SearchBackend::SSearchItem& f) {
+    return f.fileTypeStr == "Folder" ? 2 : 1;
 }
 
 inline std::vector<SSearchRow> overviewSearchRowsLive(Search::CSession& S);
@@ -581,18 +585,12 @@ inline std::vector<SSearchRow> overviewSearchRowsLive(Search::CSession& S) {
     rows.insert(rows.end(), std::make_move_iterator(menuRows.begin()), std::make_move_iterator(menuRows.end()));
 
     // ------------------------------------------------------------------------
-    // COLUMN 1: FILES & FOLDERS (Omarchy Find Index)
+    // COLUMNS 1 & 2: FILES, then FOLDERS (Omarchy Find Index)
     // ------------------------------------------------------------------------
     if (SHOW_FILES && !MENU_BROWSE) {
-        if (Q.empty()) {
-            for (const auto& f : SearchBackend::recentFiles()) {
-                rows.push_back({f.name, f.description, f.icon, "", nullptr, {}, f, 1});
-            }
-        } else {
-            for (const auto& f : SearchBackend::fileResults()) {
-                rows.push_back({f.name, f.description, f.icon, "", nullptr, {}, f, 1});
-            }
-        }
+        // categorizeFile() marks directories; each keeps its rank in its own column.
+        for (const auto& f : Q.empty() ? SearchBackend::recentFiles() : SearchBackend::fileResults())
+            rows.push_back({f.name, f.description, f.icon, "", nullptr, {}, f, overviewFileColumn(f)});
     }
 
     // The results a tag of theirs found (search:tags), each in its group --
@@ -601,7 +599,7 @@ inline std::vector<SSearchRow> overviewSearchRowsLive(Search::CSession& S) {
         overviewAddTagRows(rows, Q, SHOW_APPS, SHOW_MENU, SHOW_FILES);
 
     // ------------------------------------------------------------------------
-    // COLUMN 2: AI AGENTS & TOOLS
+    // COLUMN 3: AI AGENTS & TOOLS
     // ------------------------------------------------------------------------
     if (!SHOW_TOOLS) {
         overviewApplySearchPrefs(rows, Q);
@@ -609,7 +607,7 @@ inline std::vector<SSearchRow> overviewSearchRowsLive(Search::CSession& S) {
     }
     if (!Q.empty()) {
         if (const auto calc = SearchBackend::evaluateCalculator(Q); calc) {
-            rows.push_back({calc->name, calc->description, calc->icon, "", nullptr, {}, *calc, 2});
+            rows.push_back({calc->name, calc->description, calc->icon, "", nullptr, {}, *calc, 3});
         }
     }
 
@@ -625,7 +623,7 @@ inline std::vector<SSearchRow> overviewSearchRowsLive(Search::CSession& S) {
             webItem.icon          = "web-browser";
             webItem.category      = "Web";
             webItem.actionCommand = command;
-            rows.push_back({webItem.name, webItem.description, webItem.icon, "", nullptr, {}, webItem, 2});
+            rows.push_back({webItem.name, webItem.description, webItem.icon, "", nullptr, {}, webItem, 3});
         };
         if (WebOpen::looksLikeUrl(Q))
             webRow("web:open", "Open " + Q, "in Brave", WebOpen::openCommand(Q));
@@ -636,10 +634,10 @@ inline std::vector<SSearchRow> overviewSearchRowsLive(Search::CSession& S) {
 
     if (SearchBackend::isAgentQuery(Q)) {
         for (const auto& item : SearchBackend::searchAgents(Q))
-            rows.push_back({item.name, item.description, item.icon, item.iconFont, nullptr, {}, item, 2});
+            rows.push_back({item.name, item.description, item.icon, item.iconFont, nullptr, {}, item, 3});
     } else if (!Q.empty() && !MENU_BROWSE) {
         for (const auto& item : SearchBackend::promptAllAgents(Q))
-            rows.push_back({item.name, item.description, item.icon, item.iconFont, nullptr, {}, item, 2});
+            rows.push_back({item.name, item.description, item.icon, item.iconFont, nullptr, {}, item, 3});
 
         // The tools, offered for whatever is typed. Activating one rewrites the
         // query into the tool's own syntax, so the panel turns into it.
@@ -652,7 +650,7 @@ inline std::vector<SSearchRow> overviewSearchRowsLive(Search::CSession& S) {
             t.icon          = icon;
             t.category      = "Tools";
             t.actionCommand = std::string(OVERVIEW_QUERY_REWRITE) + rewrite;
-            rows.push_back({t.name, t.description, t.icon, "", nullptr, {}, t, 2});
+            rows.push_back({t.name, t.description, t.icon, "", nullptr, {}, t, 3});
         };
         if (ToolSearch::enabled(ToolSearch::EKind::Define) && std::ranges::count(Q, ' ') <= 3)
             toolRow("tool:define", "Define", "accessories-dictionary", "define " + Q);
@@ -660,32 +658,33 @@ inline std::vector<SSearchRow> overviewSearchRowsLive(Search::CSession& S) {
             toolRow("tool:translate", "Translate", "preferences-desktop-locale", "translate " + Q);
     } else if (!MENU_BROWSE) {
         for (const auto& item : SearchBackend::agentHelpItems())
-            rows.push_back({item.name, item.description, item.icon, item.iconFont, nullptr, {}, item, 2});
+            rows.push_back({item.name, item.description, item.icon, item.iconFont, nullptr, {}, item, 3});
     }
 
     overviewApplySearchPrefs(rows, Q);
     return rows;
 }
 
-// X49. One card per column: Omarchy Menu (0), Files & Folders (1), AI & Tools (2).
+// X49. One card per column: Omarchy Menu (0), Files (1), Folders (2), AI & Tools (3).
 struct SSearchSection {
     std::string         title;
     std::string         icon;
     std::vector<size_t> rows;  // indices into the overviewSearchRows() vector
     size_t              total = 0;
     bool                grid = false;
-    int                 column = 0; // 0, 1, or 2
+    int                 column = 0; // 0 to 3
 };
 
 inline std::vector<SSearchSection> overviewSearchSections(const std::vector<SSearchRow>& rows) {
     std::vector<SSearchSection> out;
     std::string menuTitle = SearchBackend::menuCurrentRouteTitle();
     out.push_back({menuTitle.empty() ? "Omarchy Menu" : menuTitle, "system-run", {}, 0, false, 0});
-    out.push_back({"Files & Folders", "folder", {}, 0, false, 1});
-    out.push_back({"AI & Tools", "utilities-terminal", {}, 0, false, 2});
+    out.push_back({"Files", "text-x-generic", {}, 0, false, 1});
+    out.push_back({"Folders", "folder", {}, 0, false, 2});
+    out.push_back({"AI & Tools", "utilities-terminal", {}, 0, false, 3});
 
     for (size_t i = 0; i < rows.size(); ++i) {
-        int col = std::clamp(rows[i].column, 0, 2);
+        int col = std::clamp(rows[i].column, 0, 3);
         out[sc<size_t>(col)].rows.push_back(i);
     }
 

@@ -507,7 +507,7 @@ namespace {
                 g_warmTexts.push_back({TOOL, FG, px(13.F, S), 500});
             for (int n = 30; n >= 1; --n)
                 g_warmTexts.push_back({"+" + std::to_string(n), MUTED, px(11.F, S), 500}); // a card's "+N more"
-            for (const char* TITLE : {"Files & Folders", "AI & Tools", "Omarchy Menu"})
+            for (const char* TITLE : {"Files", "Folders", "AI & Tools", "Omarchy Menu"})
                 g_warmTexts.push_back({TITLE, HEADING, px(12.F, S), 600}); // the card headings
         }
         for (const float S : scales) {

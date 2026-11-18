@@ -268,9 +268,9 @@ SSearchLayout layoutSearch(const SSearchLayoutInputs& IN, const std::vector<SSea
     const float ROW_HL   = 32.F * UT;
     const float ROW_GAPL = 4.F * UT;
 
-    const SSearchSection* sectionByCol[3] = {};
+    const SSearchSection* sectionByCol[4] = {};
     for (const auto& sec : SECTIONS) {
-        if (sec.column >= 0 && sec.column < 3)
+        if (sec.column >= 0 && sec.column < 4)
             sectionByCol[sec.column] = &sec;
     }
 
@@ -282,14 +282,14 @@ SSearchLayout layoutSearch(const SSearchLayoutInputs& IN, const std::vector<SSea
     const float INSP_XL = INSP_ON ? CONTAINER_XL + CONTAINER_WL - PAD_L - INSP_WL : CONTAINER_XL + CONTAINER_WL - PAD_L + DIV_GAPL;
     const float COL_MAX_R = INSP_XL - DIV_GAPL;
     int         lastCol   = -1;
-    for (int c = 0; c < 3; ++c) {
+    for (int c = 0; c < 4; ++c) {
         if (IN.colW[c] >= SEARCH_COL_HIDE_WL && sectionByCol[c])
             lastCol = c;
     }
 
     float colX        = CONTAINER_XL + PAD_L;
     int   drawn       = 0;
-    for (int c = 0; c < 3; ++c) {
+    for (int c = 0; c < 4; ++c) {
         const float COL_WL = IN.colW[c];
         if (COL_WL < SEARCH_COL_HIDE_WL)
             continue;
@@ -316,7 +316,7 @@ SSearchLayout layoutSearch(const SSearchLayoutInputs& IN, const std::vector<SSea
         cardOut.icon  = SECTION->icon;
         cardOut.more  = SECTION->total > SECTION->rows.size() ? SECTION->total - SECTION->rows.size() : 0;
         if (SECTION->rows.empty())
-            cardOut.emptyHint = (c == 1 && SearchBackend::fileSearchBusy()) ? "Searching…" : "No items";
+            cardOut.emptyHint = ((c == 1 || c == 2) && SearchBackend::fileSearchBusy()) ? "Searching…" : "No items";
 
         for (size_t n = 0; n < SECTION->rows.size(); ++n) {
             const size_t I      = SECTION->rows[n];

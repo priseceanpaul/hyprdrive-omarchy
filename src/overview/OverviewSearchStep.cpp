@@ -177,7 +177,7 @@ void COverview::renderSearch(PHLMONITOR monitor, float renderScale) {
         .nudge       = pillNudge->value(),
         .band        = resultsBand->value(),
         .width       = resultsWidth->value(),
-        .colW        = {COL_TGT.col[0], COL_TGT.col[1], COL_TGT.col[2]},
+        .colW        = {COL_TGT.col[0], COL_TGT.col[1], COL_TGT.col[2], COL_TGT.col[3]},
         .inspectorW  = COL_TGT.inspector,
         .rowLCarry   = searchLayoutHere().rowL,
         .query       = SHOWNQUERY,
