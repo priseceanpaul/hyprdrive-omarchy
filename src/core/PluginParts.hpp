@@ -120,6 +120,7 @@ using namespace Hyprutils::String;
 #include "HotCorner.hpp"
 #include "Ripple.hpp"
 #include "BarTint.hpp"
+#include "KeyboardOwner.hpp"
 #include "BorderFade.hpp"
 
 typedef void (*origSendWindowSize)(void*, bool);

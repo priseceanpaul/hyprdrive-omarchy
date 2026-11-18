@@ -112,6 +112,7 @@ inline bool arrangeLayoutBefore(const PHLWINDOW& l, const PHLWINDOW& r) {
 #include <hyprutils/string/Numeric.hpp>
 #undef protected
 #undef private
+#include "KeyboardOwner.hpp"
 #include "Config.hpp"
 #include "Dock.hpp"
 #include "DropIndicator.hpp"
@@ -352,7 +353,7 @@ inline void stealOverviewKeyboard() {
     if (hyprdriveSessionLocked())
         return;
     // The input method's surface keeps it while it has the field (Ime.hpp).
-    if (g_pSeatManager && !Hyprdrive::Ime::holdsKeyboard())
+    if (g_pSeatManager && !Hyprdrive::Ime::holdsKeyboard() && !layerOwnsKeyboard())
         g_pSeatManager->setKeyboardFocus(nullptr);
     releasePointerLocks();
 }
