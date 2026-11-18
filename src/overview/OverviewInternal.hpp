@@ -121,6 +121,7 @@ inline bool arrangeLayoutBefore(const PHLWINDOW& l, const PHLWINDOW& r) {
 #include "OverviewRender.hpp"
 #include "Window.hpp"
 #include "SearchProviders.hpp"
+#include "WebOpen.hpp"
 
 // Anything that eases by hand -- tile hover, tile press, the grid reflow -- goes
 // through here, so the whole plugin is driven by the same two curve objects the

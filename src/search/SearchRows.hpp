@@ -256,6 +256,7 @@ struct SSearchRowMemo {
     uint64_t    power   = 0;
     uint64_t    prefs   = 0;
     bool        tags    = false;
+    uint64_t    web     = 0;
     bool        filled  = false;
 
     std::chrono::steady_clock::time_point builtAt{};
@@ -368,9 +369,10 @@ inline std::vector<SSearchRow> overviewSearchRows(Search::CSession& S) {
     // A pin or a Never Show from the result's menu shows at once.
     const uint64_t PREFS   = Hyprdrive::SearchPrefs::generation();
     const bool     TAGS    = Hyprdrive::Config::getSearchTags();
+    const uint64_t WEB     = WebOpen::generation();
 
     if (MEMO.filled && FRESH && MEMO.query == Q && MEMO.browse == MENU_BROWSE && MEMO.route == ROUTE && MEMO.inputs == INPUTS && MEMO.members == MEMBERS && MEMO.apps == APPS &&
-        MEMO.power == POWER && MEMO.prefs == PREFS && MEMO.tags == TAGS)
+        MEMO.power == POWER && MEMO.prefs == PREFS && MEMO.tags == TAGS && MEMO.web == WEB)
         return MEMO.rows;
 
     // The same query, menu route and browse: a refresh, which the things
@@ -386,6 +388,7 @@ inline std::vector<SSearchRow> overviewSearchRows(Search::CSession& S) {
     MEMO.power   = POWER;
     MEMO.prefs   = PREFS;
     MEMO.tags    = TAGS;
+    MEMO.web     = WEB;
     MEMO.rows    = overviewSearchRowsLive(S);
     MEMO.builtAt = NOW;
     MEMO.filled  = true;
@@ -610,29 +613,25 @@ inline std::vector<SSearchRow> overviewSearchRowsLive(Search::CSession& S) {
         }
     }
 
-    // nixos-dots: the web search leads the AI & Tools column.
+    // nixos-dots: the web leads the AI & Tools column: the address typed, Brave's
+    // sites, then Brave's engine. NixOs-dots docs/manual.md#web-search-in-hyprdrive
     if (!Q.empty() && !MENU_BROWSE && !SearchBackend::isAgentQuery(Q)) {
-        SearchBackend::SSearchItem webItem;
-        webItem.kind          = SearchBackend::EItemKind::Action;
-        webItem.id            = "web:google";
-        webItem.name          = "Search Google";
-        webItem.description   = Q;
-        webItem.icon          = "web-browser";
-        webItem.category      = "Web";
-        std::string qenc;
-        for (unsigned char c : Q) {
-            if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~')
-                qenc += static_cast<char>(c);
-            else if (c == ' ')
-                qenc += '+';
-            else {
-                char buf[8];
-                std::snprintf(buf, sizeof(buf), "%%%02X", c);
-                qenc += buf;
-            }
-        }
-        webItem.actionCommand = "xdg-open 'https://www.google.com/search?q=" + qenc + "'";
-        rows.push_back({webItem.name, webItem.description, webItem.icon, "", nullptr, {}, webItem, 2});
+        auto webRow = [&](const std::string& id, const std::string& name, const std::string& description, const std::string& command) {
+            SearchBackend::SSearchItem webItem;
+            webItem.kind          = SearchBackend::EItemKind::Action;
+            webItem.id            = id;
+            webItem.name          = name;
+            webItem.description   = description;
+            webItem.icon          = "web-browser";
+            webItem.category      = "Web";
+            webItem.actionCommand = command;
+            rows.push_back({webItem.name, webItem.description, webItem.icon, "", nullptr, {}, webItem, 2});
+        };
+        if (WebOpen::looksLikeUrl(Q))
+            webRow("web:open", "Open " + Q, "in Brave", WebOpen::openCommand(Q));
+        for (const auto& [LABEL, URL] : WebOpen::matches(Q, 3))
+            webRow("web:site:" + URL, LABEL, URL, WebOpen::openCommand(URL));
+        webRow("web:search", "Search " + WebOpen::engine(), Q, WebOpen::searchCommand(Q));
     }
 
     if (SearchBackend::isAgentQuery(Q)) {
