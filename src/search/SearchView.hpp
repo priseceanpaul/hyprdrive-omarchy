@@ -31,6 +31,10 @@ struct SSearchLayoutInputs {
     int                            selection = -1;
     // The live field's width, logical px, as its spring has it THIS frame.
     float                          fieldWL = OVERVIEW_PILL_FIELDL;
+    // The app drawer is up (or folding): the container is laid out with no results,
+    // as wide as drawerWL (logical px) allows. NixOs-dots docs/manual.md#one-app-drawer
+    bool                           drawer = false;
+    float                          drawerWL = 0.F;
     // Where the keyboard is: a row is drawn selected only in the Result zone.
     // Sampled from the session with the rest, so the layout reads no session.
     EOverviewNavZone               zone = EOverviewNavZone::Tile;

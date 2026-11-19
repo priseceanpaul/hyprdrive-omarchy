@@ -171,7 +171,7 @@ SSearchLayout layoutSearch(const SSearchLayoutInputs& IN, const std::vector<SSea
     // the surface.
     const float BANDHL   = std::max(0.F, out.bandH);
     const float PANELGAP = OVERVIEW_RESULT_PANELGAPL * UI.layout; // the gaps around the results, space factor
-    if (SECTIONS.empty() || BANDHL <= (PANELGAP * 2.F) + 1.F)
+    if ((SECTIONS.empty() && !IN.drawer) || BANDHL <= (PANELGAP * 2.F) + 1.F)
         return out;
 
     // The ranking can shrink under a selection made against a longer list. It is
@@ -185,7 +185,7 @@ SSearchLayout layoutSearch(const SSearchLayoutInputs& IN, const std::vector<SSea
     const float UT         = overviewResultsT(MONITOR);
     const float PAD_L      = SEARCH_PAD_L * UT;
     const float DIV_GAPL   = SEARCH_DIV_GAPL * UT;
-    const float MAX_SPANWL = overviewResultsSpanW(MONITOR);
+    const float MAX_SPANWL = IN.drawer ? std::max(overviewResultsSpanW(MONITOR), IN.drawerWL) : overviewResultsSpanW(MONITOR);
 
     float CONTAINER_WL = IN.width > 1.F ? std::min(IN.width, MAX_SPANWL) : 0.F;
     if (CONTAINER_WL < 8.F)
@@ -201,6 +201,8 @@ SSearchLayout layoutSearch(const SSearchLayoutInputs& IN, const std::vector<SSea
         return out;
     container.round();
     out.containerBox = container;
+    if (SECTIONS.empty())
+        return out; // the drawer's: the grid draws its own cells inside this box
 
     // THE TOOL PANE. The rows are the tool's; lay out one header and a full-width
     // entry per row -- each still a hit, so the arrows and the pointer select

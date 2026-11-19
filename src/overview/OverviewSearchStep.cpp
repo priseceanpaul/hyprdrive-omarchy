@@ -124,7 +124,8 @@ void COverview::renderSearch(PHLMONITOR monitor, float renderScale) {
     if (std::abs(resultsBand->goal() - TARGET) > 0.5F)
         *resultsBand = TARGET;
 
-    const float WIDTH_TARGET = Search::widthTarget(FRAME, monitor);
+    // The app drawer grows out of the pill in the same container, to its own width. NixOs-dots docs/manual.md#one-app-drawer
+    const float WIDTH_TARGET = Hyprdrive::AppGrid::isOpen(monitor) ? Hyprdrive::AppGrid::widthL(monitor) : Search::widthTarget(FRAME, monitor);
     // Grow from the pill, not from 0: a 0→span ease spends its first frames
     // on an invisible sliver, then pops. Warp onto the pill width once.
     if (WIDTH_TARGET > 50.F && resultsWidth->value() < 50.F)
@@ -185,6 +186,8 @@ void COverview::renderSearch(PHLMONITOR monitor, float renderScale) {
         .emptyResult = EMPTYRESULT,
         .selection   = SESSION.nav.selection,
         .fieldWL     = FIELDMOTION.drawWidthL,
+        .drawer      = Hyprdrive::AppGrid::containerUp(monitor) && !EMPTYRESULT,
+        .drawerWL    = Hyprdrive::AppGrid::widthL(monitor),
         .zone        = SESSION.nav.zone,
     };
 
