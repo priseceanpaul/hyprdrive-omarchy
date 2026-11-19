@@ -188,6 +188,8 @@ void COverview::renderSearch(PHLMONITOR monitor, float renderScale) {
         .fieldWL     = FIELDMOTION.drawWidthL,
         .drawer      = Hyprdrive::AppGrid::containerUp(monitor) && !EMPTYRESULT,
         .drawerWL    = Hyprdrive::AppGrid::widthL(monitor),
+        .drawerRoomL = Hyprdrive::AppGrid::roomL(),
+        .drawerBottomL = Hyprdrive::AppGrid::bottomL(monitor),
         .zone        = SESSION.nav.zone,
     };
 

@@ -35,6 +35,8 @@ struct SSearchLayoutInputs {
     // as wide as drawerWL (logical px) allows. NixOs-dots docs/manual.md#one-app-drawer
     bool                           drawer = false;
     float                          drawerWL = 0.F;
+    float                          drawerRoomL = 0.F;    // the band the drawer rests at
+    float                          drawerBottomL = -1.F; // a fill monitor's lowest y; -1 elsewhere
     // Where the keyboard is: a row is drawn selected only in the Result zone.
     // Sampled from the session with the rest, so the layout reads no session.
     EOverviewNavZone               zone = EOverviewNavZone::Tile;
