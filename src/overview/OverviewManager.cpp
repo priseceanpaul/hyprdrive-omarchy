@@ -33,6 +33,8 @@ static void emitOverviewState() {
     if (OPEN == lastOpen || !g_pEventManager)
         return;
     lastOpen = OPEN;
+    if (!OPEN)
+        announceOverviewSearch(false, {}); // closed with the search up: it ends too
     g_pEventManager->postEvent(SHyprIPCEvent{.event = Hyprdrive::Compat::NAME, .data = OPEN ? "1" : "0"});
     // ONE RELEASE. A shell still listening for the pre-rename event name keeps
     // revealing itself; the plugin does not get to decide when the user's
@@ -48,6 +50,18 @@ static void emitOverviewState() {
 // dock's live preview -- name it, as g_overviewRegistry.search. There is no
 // free accessor.
 SOverviewRegistry g_overviewRegistry;
+
+// Search on an open overview, as "1,<monitor>" / "0", for the shell's keyboard.
+// Edge-detected on the payload, so a per-frame caller costs a compare.
+// NixOs-dots docs/manual.md#the-keyboard-in-hyprdrives-search
+void announceOverviewSearch(bool active, const std::string& monitor) {
+    static std::string last = "0";
+    auto               now  = active ? "1," + monitor : std::string{"0"};
+    if (now == last || !g_pEventManager)
+        return;
+    last = now;
+    g_pEventManager->postEvent(SHyprIPCEvent{.event = "hyprdrivesearch", .data = std::move(now)});
+}
 
 const std::vector<SP<IOverview>>& scrollOverviews() {
     return g_scrollOverviews;

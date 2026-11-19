@@ -235,10 +235,16 @@ inline float overviewResultsBudgetL(Search::CSession& S, PHLMONITOR monitor, siz
     if (!monitor)
         return 0.F;
 
+    // The on-screen keyboard's height: the panel stops above it, so nothing found
+    // is covered. NixOs-dots docs/manual.md#the-keyboard-in-hyprdrives-search
+    const float KEYBOARD = Hyprdrive::KeyboardInset::easedL(monitor);
+
     // min(360 x uT, a share of the screen): UiScale::resultsBudgetL. Pinned
     // (ui_scale a number) the share is the old 0.42, so 1 is the old budget.
     // The results' own text size grows it (and the rows it is spent on).
     float budget = Hyprdrive::UiScale::resultsBudgetL(sc<float>(monitor->m_size.y), overviewUi(monitor), overviewResultsTextK());
+    if (KEYBOARD > 0.F)
+        budget = std::min(budget, std::max(OVERVIEW_RESULT_ROWHL_FULL * 2.F, sc<float>(monitor->m_size.y) - KEYBOARD - overviewSearchRowRestL(monitor) - 16.F));
 
     // With no previews the grid's own height goes to ZERO, so everything under
     // the strip is the panel's (user, 2026-09-23). What stays behind is one
@@ -251,7 +257,7 @@ inline float overviewResultsBudgetL(Search::CSession& S, PHLMONITOR monitor, siz
     // leftover ceiling, but that ceiling is gated on gridTiles > 0, so with no
     // tiles the stack depends on nothing this budget can move.
     if (gridTiles == 0) {
-        const float SPARE = sc<float>(monitor->m_size.y) - overviewSearchRowRestL(monitor) - overviewStripStackL(S, monitor) - overviewMissionControlGap(monitor);
+        const float SPARE = sc<float>(monitor->m_size.y) - KEYBOARD - overviewSearchRowRestL(monitor) - overviewStripStackL(S, monitor) - overviewMissionControlGap(monitor);
         budget            = std::max(budget, SPARE);
     }
 

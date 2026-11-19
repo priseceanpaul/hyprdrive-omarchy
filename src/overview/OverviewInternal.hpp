@@ -19,6 +19,7 @@
 #include "MotionMath.hpp"
 #include "UiScale.hpp"
 #include "Overview.hpp"
+#include "KeyboardInset.hpp"
 
 #include <cctype>
 #include <cstdio>
@@ -171,12 +172,16 @@ inline Vector2D overviewCardOriginOffsetLive(PHLMONITOR monitor, float overviewS
 
     const float TOP = std::max(0.F, (overviewTopChromeBottomL(monitor) - sc<float>(monitor->m_position.y)) * MS);
 
-    float bottom = H;
+    // The on-screen keyboard sits where the dock would, so the card ends above it.
+    // NixOs-dots docs/manual.md#the-keyboard-in-hyprdrives-search
+    const float KEYBOARD = Hyprdrive::KeyboardInset::easedL(monitor) * MS;
+
+    float bottom = std::max(TOP + 1.F, H - KEYBOARD);
     if (Hyprdrive::Dock::onMonitor(monitor)) {
         const float ICON = sc<float>(std::clamp(Hyprdrive::Config::getValue<int>("plugin:hyprdrive:dock:icon_size"), 8, 512));
         // Dock.cpp: ICON_PAD 14 on top and bottom, EDGE_MARGIN 4 under the pill.
         const float DOCKH = ICON + 14.F + 14.F + 4.F;
-        bottom            = std::max(TOP + 1.F, H - DOCKH * MS);
+        bottom            = std::max(TOP + 1.F, H - (DOCKH * MS + KEYBOARD));
     }
 
     if (bottom <= TOP + 1.F)
