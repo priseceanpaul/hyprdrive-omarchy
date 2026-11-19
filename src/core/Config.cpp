@@ -107,6 +107,8 @@ static void registerConfigValuesFor() {
                                    SFloatValueOptions{.min = 0.5F, .max = 3.F}));
     addKey(makeShared<CStringValue>(KEY("apps:scale_monitors"),
                                     "per-monitor app grid size, \"name:scale,name:scale\" (e.g. \"stream:1.8\"); a listed monitor overrides apps:scale", Hyprlang::STRING{""}));
+    addKey(makeShared<CStringValue>(KEY("apps:fill_monitors"),
+                                    "monitors where the app grid fills the screen (side margin 3%, rows to the dock or keyboard) with icons at normal size: names, comma-separated", Hyprlang::STRING{"stream"}));
     addKey(makeShared<CBoolValue>(KEY("search:dictionary"), "`define <word>` in the overview search looks the word up on Wiktionary (sends the word to en.wiktionary.org)", false));
     // MOSAIC (Mosaic.hpp). The layout itself is always registered; these two are
     // the panel's: enabled puts it on Super+L's cycle, default makes it the
