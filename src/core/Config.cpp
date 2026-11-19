@@ -103,6 +103,10 @@ static void registerConfigValuesFor() {
     // The overview search's dictionary and translator (user, 2026-09-22). OFF by
     // default: they send what is typed to a third-party service, and a
     // compositor plugin must not start doing that on its own.
+    addKey(makeShared<CFloatValue>(KEY("apps:scale"), "the app grid's size, as a multiple of its own (cells, icons, labels and padding); 1 = default", 1.F,
+                                   SFloatValueOptions{.min = 0.5F, .max = 3.F}));
+    addKey(makeShared<CStringValue>(KEY("apps:scale_monitors"),
+                                    "per-monitor app grid size, \"name:scale,name:scale\" (e.g. \"stream:1.8\"); a listed monitor overrides apps:scale", Hyprlang::STRING{""}));
     addKey(makeShared<CBoolValue>(KEY("search:dictionary"), "`define <word>` in the overview search looks the word up on Wiktionary (sends the word to en.wiktionary.org)", false));
     // MOSAIC (Mosaic.hpp). The layout itself is always registered; these two are
     // the panel's: enabled puts it on Super+L's cycle, default makes it the
