@@ -48,6 +48,9 @@ namespace Hyprdrive::TouchBridge {
             g_pInputManager->simulateMouseMovement();
             button(code, true);
             button(code, false);
+            // A press that reached a surface under the dock, its release kept by the dock,
+            // left that client holding a button and deaf to taps. NixOs-dots docs/manual.md#holding-in-hyprdrive
+            g_pInputManager->releaseAllMouseButtons();
         }
 
         void release() {
