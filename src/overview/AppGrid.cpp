@@ -40,6 +40,9 @@ constexpr float SIDE     = 0.08F;
 constexpr float FILL_SIDE = 0.03F; // a fill monitor's side margin, as a share of its width
 constexpr float MOMENTUM_S = 0.25F; // how far a flick carries, in seconds of its release speed
 constexpr float FADE_MS  = 170.F;
+// Opening, each cell rises and springs in on its own clock, later the further it sits
+// from the search box. NixOs-dots docs/manual.md#one-app-drawer
+constexpr float CELL_MS = 340.F, STAGGER_MS = 22.F, MAX_STAGGER_MS = 260.F;
 constexpr int   MAX_COLS = 12;
 
 // Omarchy's launcher hide list: the grid shows what Menu -> Apps shows.
@@ -145,6 +148,15 @@ float progress() {
     const float T = std::clamp(msSince(g_state.changedAt) / FADE_MS, 0.F, 1.F);
     const float E = 1.F - std::pow(1.F - T, 3.F);
     return g_state.shown ? E : 1.F - E;
+}
+
+// One cell's opening, 0 to 1, delayed by its distance from the search box (rows, plus half a
+// row per column off centre). Closing, every cell follows progress().
+float cellT(int row, int col) {
+    if (!g_state.shown)
+        return progress();
+    const float D = row + std::abs(col - (g_state.cols - 1) / 2.F) * 0.5F;
+    return std::clamp((msSince(g_state.changedAt) - std::min(D * STAGGER_MS, MAX_STAGGER_MS)) / CELL_MS, 0.F, 1.F);
 }
 
 std::unordered_set<std::string> readHides() {
@@ -460,7 +472,7 @@ void render(PHLMONITOR monitor, float fade, const CBox& searchPill, const CBox& 
 
     // The overview can close under the grid (a launch, its own toggle).
     syncHiding(monitor);
-    if (msSince(g_state.changedAt) < FADE_MS)
+    if (msSince(g_state.changedAt) < (g_state.shown ? MAX_STAGGER_MS + CELL_MS : FADE_MS))
         frame(monitor);
     // The plate is the search's own container (it grows out of the pill and folds back into it);
     // only the cells fade. NixOs-dots docs/manual.md#one-app-drawer
@@ -531,17 +543,27 @@ void render(PHLMONITOR monitor, float fade, const CBox& searchPill, const CBox& 
         auto&      item = items[k];
         item.iconBox    = iconBox(CELL, S);
 
+        // Fade in fast, rise a little, and overshoot the icon's size before settling (ease-out-back).
+        const int   ROW = I / g_state.cols - g_state.firstRow, COL = I % g_state.cols;
+        const float T   = cellT(ROW, COL);
+        const float CA  = ALPHA * std::min(1.F, T * 2.5F);
+        const float U1  = T - 1.F;
+        const float POP = g_state.shown ? 0.55F + 0.45F * (1.F + 2.2F * U1 * U1 * U1 + 1.2F * U1 * U1) : 0.9F + 0.1F * T;
+        const double RISE = g_state.shown ? std::round(std::pow(1.F - T, 3.F) * 22.F * S) : 0.0;
+        const CBox   IB    = item.iconBox;
+        const CBox   DRAWN{IB.x + IB.width * (1.F - POP) / 2.0, IB.y + RISE + IB.height * (1.F - POP) / 2.0, IB.width * POP, IB.height * POP};
+
         if (I == HOVER || I == g_state.selection) {
             const double INSET = std::round(4.F * S);
-            addRect(CBox{CELL.x + INSET, CELL.y + INSET, CELL.width - 2 * INSET, CELL.height - 2 * INSET}, INK.modifyA((I == g_state.selection ? 0.16F : 0.10F) * ALPHA), ROUND, g_state.view, 2.F);
+            addRect(CBox{CELL.x + INSET, CELL.y + INSET, CELL.width - 2 * INSET, CELL.height - 2 * INSET}, INK.modifyA((I == g_state.selection ? 0.16F : 0.10F) * CA), ROUND, g_state.view, 2.F);
         }
 
-        addTex(OverviewRender::appIcon(item.icon.empty() ? "application-x-executable" : item.icon), item.iconBox, ALPHA, g_state.view);
+        addTex(OverviewRender::appIcon(item.icon.empty() ? "application-x-executable" : item.icon), DRAWN, CA, g_state.view);
 
         const auto TEXT = OverviewRender::text(g_apps[sc<size_t>(I)].name, LABEL, FONT, false, "", sc<int>(CELL.width - std::round(12.F * S)), 500);
         if (TEXT && TEXT->ok()) {
             const double TW = TEXT->m_size.x, TH = TEXT->m_size.y;
-            addTex(TEXT, CBox{std::round(CELL.x + (CELL.width - TW) / 2.0), std::round(item.iconBox.y + item.iconBox.height + BASE_LABEL_Y * S), TW, TH}, ALPHA, g_state.view);
+            addTex(TEXT, CBox{std::round(CELL.x + (CELL.width - TW) / 2.0), std::round(item.iconBox.y + RISE + item.iconBox.height + BASE_LABEL_Y * S), TW, TH}, CA, g_state.view);
         }
     }
     // (the dots are not clipped: a row cut by the view has none)
