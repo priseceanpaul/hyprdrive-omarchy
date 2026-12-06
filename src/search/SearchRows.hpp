@@ -173,6 +173,11 @@ inline PHLWINDOW overviewWindowForApp(const AppSearch::SEntry& entry);
 // are the query itself). Each goes into its own group as a strong match:
 // after the rows whose names start with the query, ahead of the rest (and the
 // tag rows in the order tagHits ranks them). The column switches hold.
+// categorizeFile() marks directories: files and folders are separate columns.
+inline int overviewFileColumn(const SearchBackend::SSearchItem& f) {
+    return f.fileTypeStr == "Folder" ? 2 : 1;
+}
+
 inline void overviewAddTagRows(std::vector<SSearchRow>& rows, const std::string& query, bool apps, bool menu, bool files) {
     if (!Hyprdrive::Config::getSearchTags())
         return;
@@ -240,10 +245,6 @@ inline void overviewAddTagRows(std::vector<SSearchRow>& rows, const std::string&
             at = lastOfGroup != SIZE_MAX ? lastOfGroup + 1 : H.id.starts_with("app:") ? 0 : lastBefore != SIZE_MAX ? lastBefore + 1 : 0;
         rows.insert(rows.begin() + static_cast<std::ptrdiff_t>(at), std::move(row));
     }
-}
-
-inline int overviewFileColumn(const SearchBackend::SSearchItem& f) {
-    return f.fileTypeStr == "Folder" ? 2 : 1;
 }
 
 inline std::vector<SSearchRow> overviewSearchRowsLive(Search::CSession& S);
