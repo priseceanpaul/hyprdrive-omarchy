@@ -324,7 +324,7 @@ void COverview::endTouch(bool tap) {
             const auto TILE = wasStrip ? windowAtStripPoint(lastMousePosLocal) : windowAtOverviewCursor();
             cancelTap();
             touchTrack      = {.timer = touchTrack.timer};
-            if (!closing && TILE && (wasStrip ? !TILE->isHidden() && Desktop::View::validMapped(TILE) : shouldShowOverviewWindow(TILE) && !shouldShowPinnedFloatingOverviewWindow(TILE)))
+            if (!closing && TILE && (wasStrip ? !TILE->isHidden() && Desktop::View::validMapped(TILE) : shouldShowOverviewWindow(m_search, TILE) && !shouldShowPinnedFloatingOverviewWindow(TILE)))
                 openTileMenu(TILE);
             return;
         }
@@ -363,7 +363,7 @@ void COverview::onStillTap() {
         // The search box and its results take a tap as the click it is: it is not empty
         // space waiting for a double tap. NixOs-dots docs/manual.md#the-keyboard-in-hyprdrives-search
         const auto& SEARCH = searchLayoutHere();
-        if (SEARCH.pill.containsPoint(P) || searchRowAt(searchMonitorId(), P) || (SEARCH.containerBox.width > 1.F && SEARCH.containerBox.containsPoint(P))) {
+        if (SEARCH.pill.containsPoint(P) || searchRowAt(SEARCH, P) || (SEARCH.containerBox.width > 1.F && SEARCH.containerBox.containsPoint(P))) {
             cancelTap();
             synthButton(BTN_LEFT, true);
             synthButton(BTN_LEFT, false);
@@ -382,7 +382,7 @@ void COverview::onStillTap() {
             return;
         }
         const auto TILE   = windowAtOverviewCursor();
-        const bool ONTILE = shouldShowOverviewWindow(TILE) && !shouldShowPinnedFloatingOverviewWindow(TILE);
+        const bool ONTILE = shouldShowOverviewWindow(m_search, TILE) && !shouldShowPinnedFloatingOverviewWindow(TILE);
         const double DPX  = Hyprdrive::Config::getValue<int>("plugin:hyprdrive:touch:double_tap_px");
         const float  DMS  = Hyprdrive::Config::getValue<int>("plugin:hyprdrive:touch:double_tap_ms");
         const bool DOUBLE = tapTrack.pending && tapTrack.onTile == ONTILE && tapTrack.pos.distanceSq(P) <= DPX * DPX &&
@@ -413,7 +413,7 @@ void COverview::onStillTap() {
 // No second tap came: the delayed single tap opens the menu. NixOs-dots docs/manual.md#tapping-in-hyprdrive
 void COverview::tapFired() {
         const auto TILE = tapTrack.tile.lock();
-        const bool GO   = tapTrack.pending && tapTrack.onTile && !closing && TILE && shouldShowOverviewWindow(TILE) && !shouldShowPinnedFloatingOverviewWindow(TILE);
+        const bool GO   = tapTrack.pending && tapTrack.onTile && !closing && TILE && shouldShowOverviewWindow(m_search, TILE) && !shouldShowPinnedFloatingOverviewWindow(TILE);
         lastMousePosLocal = tapTrack.pos;
         tapTrack.pending  = false;
         if (GO)
@@ -936,7 +936,7 @@ void COverview::onCursorSelect(ITouch::SDownEvent e, Event::SCallbackInfo& info)
         const auto TILE    = ONSTRIP ? windowAtStripPoint(P) : windowAtOverviewCursor();
         touchTrack.strip   = ONSTRIP;
         if (Hyprdrive::Config::getValue<bool>("plugin:hyprdrive:touch:tile_hold") && !Hyprdrive::AppGrid::isOpen(pMonitor.lock()) &&
-            (ONSTRIP ? TILE && !TILE->isHidden() && Desktop::View::validMapped(TILE) : shouldShowOverviewWindow(TILE) && !shouldShowPinnedFloatingOverviewWindow(TILE))) {
+            (ONSTRIP ? TILE && !TILE->isHidden() && Desktop::View::validMapped(TILE) : shouldShowOverviewWindow(m_search, TILE) && !shouldShowPinnedFloatingOverviewWindow(TILE))) {
             if (!touchTrack.timer && g_pCompositor)
                 touchTrack.timer = wl_event_loop_add_timer(g_pCompositor->m_wlEventLoop, touchHoldCb, this);
             if (touchTrack.timer)

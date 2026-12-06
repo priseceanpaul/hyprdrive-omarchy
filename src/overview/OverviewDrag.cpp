@@ -1377,12 +1377,12 @@ void COverview::endWindowDrag() {
             const auto OFFSET = workspaceOverviewOffset(i, activeWorkspaceIndex(), PITCH);
             for (const auto& ref : images[i]->windows) {
                 const auto X = getOverviewWindowToShow(ref.lock());
-                if (!X || X->m_isFloating || !X->layoutTarget() || !overviewTileShown(X, ARRANGEMONITOR) || std::ranges::contains(arrangeOrder, X))
+                if (!X || X->m_isFloating || !X->layoutTarget() || !overviewTileShown(m_search, X, ARRANGEMONITOR) || std::ranges::contains(arrangeOrder, X))
                     continue;
                 arrangeOrder.emplace_back(X);
                 if (X == ARRANGEWINDOW)
                     continue;
-                const auto BOX = getOverviewWindowBox(X, ARRANGEMONITOR, scale->value(), viewOffset->value(), OFFSET, layout);
+                const auto BOX = getOverviewWindowBox(m_search, X, ARRANGEMONITOR, scale->value(), viewOffset->value(), OFFSET, layout);
                 if (POINT.y > BOX.y + BOX.h || (POINT.y >= BOX.y && POINT.x > BOX.middle().x))
                     ++arrangeTo;
             }
