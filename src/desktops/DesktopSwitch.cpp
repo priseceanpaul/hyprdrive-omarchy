@@ -129,10 +129,18 @@ namespace Hyprdrive::DesktopSwitch {
                                  .populatedOnly = Hyprdrive::Config::getValue<bool>(KEY_POPULATED)};
             if (!ROW.bounded())
                 f.current = current;
+            std::vector<int> visitors;
             for (const auto& REF : State::workspaceState()->workspaces()) {
                 const auto WS = REF.lock();
-                if (!WS || WS->m_isSpecialWorkspace || WS->m_id < DesktopRow::FIRST || !ROW.contains(WS->m_id))
+                if (!WS || WS->m_isSpecialWorkspace || WS->m_id < DesktopRow::FIRST)
                     continue;
+                // nixos: a visitor this monitor shows stays reachable, or the
+                // wheel leaves it for an empty desktop and cannot come back.
+                if (!ROW.contains(WS->m_id)) {
+                    if (WS->m_monitor.lock() == monitor && (WS->getWindowCount() > 0 || WS->m_id == current))
+                        visitors.push_back(sc<int>(WS->m_id));
+                    continue;
+                }
                 const int PLACE = sc<int>(ROW.slot(WS->m_id));
                 if (WS->m_monitor.lock() != monitor) {
                     f.elsewhere.push_back(PLACE);
@@ -146,6 +154,9 @@ namespace Hyprdrive::DesktopSwitch {
             for (const int PLACE : DesktopRow::row(f))
                 if (const auto ID = ROW.idOf(PLACE); ID > 0 && PLACE >= 1)
                     out.push_back(sc<int>(ID));
+            out.insert(out.end(), visitors.begin(), visitors.end());
+            std::ranges::sort(out); // neighbour() walks ids in ascending order
+            out.erase(std::ranges::unique(out).begin(), out.end());
             return out;
         }
 
