@@ -165,8 +165,6 @@ var sections = [
     subtitle: "Every shape on the screen border, and where it sits.",
     cards: [
       { title: "Map", rows: [
-        { type: "toggle", key: P + "islands:mirror", label: "Mirror on the other screens",
-          desc: "On the screens right of the middle of the whole desktop, every island sits as in a mirror: a top or bottom one at the other end of its edge, a left one on the right edge. The sides keep their own layout." },
         { type: "islandsMap", label: "Islands",
           desc: "The dock, on the bottom border's middle; the island, on the top border's middle; the two sides, growing on a carried window to show the other screens; and any islands you add. Drag one along its border to move it, click it to change it." }
       ]}

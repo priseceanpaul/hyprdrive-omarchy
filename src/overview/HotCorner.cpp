@@ -512,8 +512,8 @@ namespace Hyprdrive::HotCorner {
             for (const auto& M : State::monitorState()->monitors()) {
                 if (!M || !M->m_enabled)
                     continue;
-                // islands:mirror: this monitor's effective edge and position.
-                const bool   MIR  = Mirror::mirrored(M);
+                // island:mirror: this monitor's effective edge and position.
+                const bool   MIR  = Mirror::mirrored(M, Config::getValue<bool>("plugin:hyprdrive:island:mirror"));
                 const EEdge  EDGE = edgeNamed(Mirror::edge(MIR, NAME), EEdge::Top);
                 const auto   BOX  = M->logicalBox();
                 if (!BOX.containsPoint(point) || !nearEdge(BOX, point, EDGE, EDGE_PX + reach) ||
@@ -610,12 +610,13 @@ namespace Hyprdrive::HotCorner {
             wl_event_source_timer_update(g_islandTimer, std::clamp<int>(Config::getValue<int>(KEY_ISLAND_DELAY), 1, 2000));
         }
 
-        // CUSTOM ISLANDS (islands:zones, docs/CONFIG.md): id:edge:position:width:monitors, ';'-separated.
+        // CUSTOM ISLANDS (islands:zones, docs/CONFIG.md): id:edge:position:width:monitors[:mirror], ';'-separated.
         // The pointer resting in one posts hyprdriveedge>>ID,MONITOR, on the island zone's delay and once-per-visit rule.
         struct SZone {
             std::string              id, edge;
             double                   pos = 0.5, width = 160.0;
             std::vector<std::string> monitors;
+            bool                     mirror = true;
         };
 
         std::vector<std::string> splitOn(const std::string& s, char sep) {
@@ -651,7 +652,7 @@ namespace Hyprdrive::HotCorner {
             for (const auto& ENTRY : splitOn(NOW, ';')) {
                 const auto F = splitOn(ENTRY, ':');
                 SZone      z;
-                if (F.size() != 5 || F[0].empty() || F[0].find_first_of(",>") != std::string::npos)
+                if ((F.size() != 5 && F.size() != 6) || F[0].empty() || F[0].find_first_of(",>") != std::string::npos)
                     continue;
                 if (F[1] != "top" && F[1] != "bottom" && F[1] != "left" && F[1] != "right")
                     continue;
@@ -662,6 +663,7 @@ namespace Hyprdrive::HotCorner {
                 z.pos      = std::clamp(z.pos, 0.0, 1.0);
                 z.width    = std::max(40.0, z.width);
                 z.monitors = splitOn(F[4], '|');
+                z.mirror   = F.size() < 6 || F[5] != "0";
                 list.push_back(std::move(z));
             }
             return list;
@@ -675,8 +677,8 @@ namespace Hyprdrive::HotCorner {
                 const auto BOX = M->logicalBox();
                 if (!BOX.containsPoint(point))
                     continue;
-                // islands:mirror: this monitor's effective edge and position.
-                const bool   MIR  = Mirror::mirrored(M);
+                // The zone's own mirror flag: this monitor's effective edge and position.
+                const bool   MIR  = Mirror::mirrored(M, z.mirror);
                 const EEdge  EDGE = edgeNamed(Mirror::edge(MIR, z.edge), EEdge::Top);
                 const double MID  = bandCentre(BOX, EDGE, Mirror::position(MIR, z.edge, z.pos));
                 if (!nearEdge(BOX, point, EDGE, EDGE_PX) || std::abs(alongEdge(point, EDGE) - MID) > z.width / 2.0)

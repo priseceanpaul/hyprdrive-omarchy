@@ -124,6 +124,7 @@ Prefix: `plugin:hyprdrive:dock:`
 | `edge` | string | `"bottom"` |  | which edge the dock sits on: bottom, top, left or right (anything else is bottom); left and right stand it in a column |
 | `zone_width` | int | `600` | 80 .. 4000 | how long the stretch of the edge is, centred on the dock, where reaching the edge brings an autohidden dock out |
 | `position` | float | `0.5` | 0 .. 1 | where along its edge the dock is centred, kept fully on the monitor: 0 start, 1 end |
+| `mirror` | bool | `true` |  | on a screen right of the screens' common centre (axis = (min left x + max right x) / 2), the dock is flipped sideways: top/bottom positions p become 1 - p, left and right swap; one screen is never mirrored |
 | `grow` | bool | `true` |  | the autohidden dock grows out of the bottom edge on the island's spring, instead of sliding |
 | `island_style` | bool | `false` |  | the dock sits on the bottom edge like the island on the top one: square below, ears into the edge |
 | `workspace_agnostic_urgent` | bool | `true` |  | hyprgnomedock: an urgent window stays listed even when isolate_workspaces hides its workspace (D2D workspace-agnostic-urgent-windows) |
@@ -321,6 +322,7 @@ Prefix: `plugin:hyprdrive:island:`
 | `scale` | float | `1` | 0.8 .. 1.5 | the island's size |
 | `speed` | float | `1` | 0.25 .. 4 | how fast the island, and the dock while dock:grow is on, grow and shrink |
 | `position` | float | `0.5` | 0 .. 1 | where along its edge the island's zone band and body are centred: 0 start, 1 end |
+| `mirror` | bool | `true` |  | on a screen right of the screens' common centre, the island's zone and body are flipped sideways: top/bottom positions p become 1 - p, left and right swap |
 | `edge` | string | `"top"` |  | which edge the island's zone sits on: top, bottom, left or right (anything else is top) |
 
 ## `sides`
@@ -344,8 +346,8 @@ Prefix: `plugin:hyprdrive:islands:`
 
 | key | type | default | range | description |
 | --- | --- | --- | --- | --- |
-| `mirror` | bool | `true` |  | on a screen right of the screens' common centre (axis = (min left x + max right x) / 2), the dock and the island zones are flipped sideways: top/bottom positions p become 1 - p, left and right swap; the sides are not mirrored; one screen is never mirrored |
-| `zones` | string | `"power:top:0.85:160:*"` |  | custom islands' edge zones: ;-separated id:edge:position:width:monitors (edge top/bottom/left/right, width in px, monitors * or names joined by \|); the pointer resting there posts hyprdriveedge>>ID,MONITOR |
+| `mirror` | bool | `true` |  | ignored: mirroring is per island now (`dock:mirror`, `island:mirror`, a custom island's own flag); kept so old configs still parse |
+| `zones` | string | `"power:top:0.85:160:*"` |  | custom islands' edge zones: ;-separated id:edge:position:width:monitors[:mirror] (edge top/bottom/left/right, width in px, monitors * or names joined by \|, mirror 1 or 0, default 1); the pointer resting there posts hyprdriveedge>>ID,MONITOR |
 
 ## `gestures`
 

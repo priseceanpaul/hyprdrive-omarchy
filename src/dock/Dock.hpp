@@ -485,13 +485,13 @@ CBox roomPillGlobal(PHLMONITOR monitor);
 // dock:edge: the screen edge the pill stands on, and a unit step from it into the screen.
 enum class EDockEdge { Bottom, Top, Left, Right };
 EDockEdge dockEdge();
-// islands:mirror: the monitor the dock is being asked about is mirrored, so dockEdge()/dockPosition() give its
+// dock:mirror: the monitor the dock is being asked about is mirrored, so dockEdge()/dockPosition() give its
 // effective pair. Set for a scope by each per-monitor entry point; outside one the dock is unmirrored.
 inline bool g_dockMirror = false;
 struct SDockScope {
     bool prev;
     explicit SDockScope(const PHLMONITOR& monitor) : prev(g_dockMirror) {
-        g_dockMirror = Hyprdrive::Mirror::mirrored(monitor);
+        g_dockMirror = Hyprdrive::Mirror::mirrored(monitor, Hyprdrive::Config::getValue<bool>("plugin:hyprdrive:dock:mirror"));
     }
     ~SDockScope() {
         g_dockMirror = prev;

@@ -538,9 +538,11 @@ static void registerConfigValuesFor() {
     addKey(makeShared<CStringValue>(KEY("sides:edge_right"), "which edge the right sides island's zone sits on: top, bottom, left or right (anything else is right)", Hyprlang::STRING{"right"}));
     addKey(makeShared<CFloatValue>(KEY("dock:position"), "where along its edge the dock is centred, kept fully on the monitor: 0 start, 1 end", 0.5F, SFloatValueOptions{.min = 0.F, .max = 1.F}));
     addKey(makeShared<CStringValue>(KEY("islands:zones"),
-                                    "custom islands' edge zones: ;-separated id:edge:position:width:monitors (edge top/bottom/left/right, width in px, monitors * or names joined by |); the pointer resting there posts hyprdriveedge>>ID,MONITOR",
+                                    "custom islands' edge zones: ;-separated id:edge:position:width:monitors[:mirror] (edge top/bottom/left/right, width in px, monitors * or names joined by |, mirror 1 or 0, default 1); the pointer resting there posts hyprdriveedge>>ID,MONITOR",
                                     Hyprlang::STRING{"power:top:0.85:160:*"}));
-    addKey(makeShared<CBoolValue>(KEY("islands:mirror"), "on a screen right of the screens' common centre, the dock and the island zones are flipped sideways: top/bottom positions p become 1 - p, left and right swap; the sides are not mirrored", true));
+    addKey(makeShared<CBoolValue>(KEY("islands:mirror"), "ignored: mirroring is per island now (dock:mirror, island:mirror, a custom island's own flag); kept so old configs still parse", true));
+    addKey(makeShared<CBoolValue>(KEY("dock:mirror"), "on a screen right of the screens' common centre, the dock is flipped sideways: top/bottom positions p become 1 - p, left and right swap; one screen is never mirrored", true));
+    addKey(makeShared<CBoolValue>(KEY("island:mirror"), "on a screen right of the screens' common centre, the island's zone and body are flipped sideways: top/bottom positions p become 1 - p, left and right swap", true));
     addKey(makeShared<CBoolValue>(KEY("dock:grow"), "the autohidden dock grows out of the bottom edge on the island's spring, instead of sliding", true));
     addKey(makeShared<CBoolValue>(KEY("dock:island_style"), "the dock sits on the bottom edge like the island on the top one: square below, ears into the edge", false));
     addKey(makeShared<CBoolValue>(KEY("gestures:keep_swipe"),

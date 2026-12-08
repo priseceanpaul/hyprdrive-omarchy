@@ -1,6 +1,6 @@
 #pragma once
 
-// islands:mirror (docs/CONFIG.md): the dock and the island zones are laid out as seen on a
+// dock:mirror, island:mirror, a custom island's mirror flag (docs/CONFIG.md): the dock and the island zones are laid out as seen on a
 // non-mirrored monitor; on one right of the screens' common centre they are flipped sideways.
 #include "Config.hpp"
 
@@ -12,10 +12,10 @@
 
 namespace Hyprdrive::Mirror {
 
-// True when islands:mirror is on and the monitor's logical centre x lies right of the axis
+// True when the island's own flag (KEY, e.g. dock:mirror) is on and the monitor's logical centre x lies right of the axis
 // (min left x + max right x) / 2 over all enabled monitors; never for a single monitor.
-inline bool mirrored(const PHLMONITOR& monitor) {
-    if (!monitor || !Config::getValue<bool>("plugin:hyprdrive:islands:mirror"))
+inline bool mirrored(const PHLMONITOR& monitor, bool enabled) {
+    if (!monitor || !enabled)
         return false;
     double lo = 1e18, hi = -1e18;
     for (const auto& M : State::monitorState()->monitors()) {

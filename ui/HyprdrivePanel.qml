@@ -1708,13 +1708,13 @@ Item {
       property real dragPos: 0
       property real dragZone: 0
       property string dragKind: ""
+      property bool dragMirror: true
       property var guides: []
       property bool wantReload: false
       property bool cmdOpen: false
       property int editIdx: -1
-      readonly property bool mirrorOn: Model.asBool(root.k("plugin:hyprdrive:islands:mirror", true))
       readonly property real pad: Style.space(26)
-      readonly property var geo: computeGeo(screens, width, mirrorOn)
+      readonly property var geo: computeGeo(screens, width, true)
       readonly property var pills: buildPills(list, geo)
       readonly property var selected: byId(sel)
       readonly property var editItem: selected && selected.items && editIdx >= 0 ? selected.items[editIdx] || null : null
@@ -1813,8 +1813,9 @@ Item {
           var it = items[i], all = !it.monitors || it.monitors.length === 0 || it.monitors.indexOf("*") >= 0
           for (var j = 0; j < g.rects.length; j++)
             if (all || it.monitors.indexOf(g.rects[j].name) >= 0) {
-              var mir = g.rects[j].mir && it.kind !== "sides"
-              out.push({ id: it.id, kind: it.kind, name: it.name, edge: dispEdge(it.edge, mir), pos: dispPos(it.edge, it.position, mir), mir: mir,
+              var flag = it.kind !== "sides" && it.mirror !== false
+              var mir = g.rects[j].mir && flag
+              out.push({ id: it.id, kind: it.kind, name: it.name, edge: dispEdge(it.edge, mir), pos: dispPos(it.edge, it.position, mir), mir: mir, flag: flag,
                          zone: it.zone > 0 ? it.zone : (it.width || 160), enabled: it.enabled, r: g.rects[j] })
             }
         }
@@ -1867,6 +1868,7 @@ Item {
         }
         dragId = p.id
         dragKind = p.kind
+        dragMirror = p.flag
         dragEdge = dispEdge(edge, p.mir)
         dragZone = p.zone
         dragPos = dispPos(edge, pos, p.mir)
@@ -1883,6 +1885,7 @@ Item {
         var real = horiz ? r.rw : r.rh
         dragId = p.id
         dragKind = p.kind
+        dragMirror = p.flag
         dragEdge = dispEdge(p.edge, p.mir)
         dragPos = dispPos(p.edge, p.pos, p.mir)
         guides = g
@@ -1891,7 +1894,7 @@ Item {
       function guideLines() {
         var out = [], horiz = dragEdge === "top" || dragEdge === "bottom"
         for (var i = 0; i < geo.rects.length; i++) for (var j = 0; j < guides.length; j++) {
-          var r = geo.rects[i], f = dispPos(dragEdge, guides[j], r.mir && dragKind !== "sides")
+          var r = geo.rects[i], f = dispPos(dragEdge, guides[j], r.mir && dragMirror)
           out.push(horiz ? { x: r.x + f * r.w, y: r.y, w: 1, h: r.h, vert: true } : { x: r.x, y: r.y + f * r.h, w: r.w, h: 1, vert: false })
         }
         return out
@@ -1906,7 +1909,7 @@ Item {
       function addIsland() {
         var n = 1
         while (byId("custom-" + n) || list.some(function(e) { return e.name === "Island " + n })) n++
-        var entry = { id: "custom-" + n, name: "Island " + n, kind: "custom", edge: "top", position: 0.25, width: 160, monitors: ["*"], enabled: true, items: [] }
+        var entry = { id: "custom-" + n, name: "Island " + n, kind: "custom", edge: "top", position: 0.25, width: 160, monitors: ["*"], enabled: true, mirror: true, items: [] }
         write(list.concat([entry]))
         sel = entry.id
       }
@@ -1930,7 +1933,7 @@ Item {
         var zone = src.zone > 0 ? src.zone : (src.width || 160)
         var entry = { id: nextId(), name: uniqueName(src.name + " copy"), kind: "custom", edge: src.edge,
                       position: Math.max(0, Math.min(1, at)), width: zone, zone: zone,
-                      monitors: src.kind === "custom" && src.monitors ? src.monitors.slice() : ["*"], enabled: true, items: items }
+                      monitors: src.kind === "custom" && src.monitors ? src.monitors.slice() : ["*"], enabled: true, mirror: src.mirror !== false, items: items }
         write(list.concat([entry]))
         sel = entry.id
       }
@@ -2262,6 +2265,20 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 checked: imeCard.cur ? imeCard.cur.enabled : false
                 onToggled: ime.patch(imeCard.cur.id, { enabled: !imeCard.cur.enabled })
+              }
+              Switch {
+                visible: !!imeCard.cur && imeCard.cur.kind !== "sides"
+                anchors.verticalCenter: parent.verticalCenter
+                checked: imeCard.cur ? imeCard.cur.mirror !== false : true
+                onToggled: ime.patch(imeCard.cur.id, { mirror: !(imeCard.cur.mirror !== false) })
+              }
+              Text {
+                visible: !!imeCard.cur && imeCard.cur.kind !== "sides"
+                anchors.verticalCenter: parent.verticalCenter
+                text: "Mirror on the other screens"
+                color: root.fg
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.body
               }
             }
           }
