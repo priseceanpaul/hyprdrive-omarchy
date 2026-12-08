@@ -340,6 +340,8 @@ namespace Hyprdrive::HotCorner {
         constexpr const char* KEY_SIDES_LAYOUT = "plugin:hyprdrive:sides:layout";
         constexpr const char* KEY_SIDES_HEIGHT = "plugin:hyprdrive:sides:zone_height";
         constexpr const char* KEY_SIDES_DELAY  = "plugin:hyprdrive:sides:delay_ms";
+        constexpr const char* KEY_SIDES_POS_L  = "plugin:hyprdrive:sides:position_left";
+        constexpr const char* KEY_SIDES_POS_R  = "plugin:hyprdrive:sides:position_right";
 
         // The layout names the sides each screen's island is on, as "DP-1:left,DP-2:both".
         bool layoutHas(const PHLMONITOR& monitor, bool right) {
@@ -369,12 +371,13 @@ namespace Hyprdrive::HotCorner {
                 if (!M || !M->m_enabled)
                     continue;
                 const auto BOX     = M->logicalBox();
-                const double MID_Y = BOX.y + BOX.h / 2.0;
                 const double HALF  = std::max(40, Config::getValue<int>(KEY_SIDES_HEIGHT)) / 2.0 + reach;
-                if (std::abs(point.y - MID_Y) > HALF || !BOX.containsPoint(point))
+                if (!BOX.containsPoint(point))
                     continue;
                 for (const bool RIGHT : {false, true}) {
-                    if (!layoutHas(M, RIGHT))
+                    // Each side's band is centred at its own sides:position_left / _right.
+                    const double MID_Y = BOX.y + BOX.h * std::clamp(Config::getValue<float>(RIGHT ? KEY_SIDES_POS_R : KEY_SIDES_POS_L), 0.F, 1.F);
+                    if (std::abs(point.y - MID_Y) > HALF || !layoutHas(M, RIGHT))
                         continue;
                     if (RIGHT ? point.x < BOX.x + BOX.w - reach : point.x > BOX.x + reach)
                         continue;
@@ -451,6 +454,8 @@ namespace Hyprdrive::HotCorner {
         constexpr const char* KEY_ISLAND       = "plugin:hyprdrive:island:enabled";
         constexpr const char* KEY_ISLAND_DELAY = "plugin:hyprdrive:island:delay_ms";
         constexpr const char* KEY_ISLAND_WIDTH = "plugin:hyprdrive:island:zone_width";
+        constexpr const char* KEY_ISLAND_POS   = "plugin:hyprdrive:island:position";
+        constexpr const char* KEY_ZONES        = "plugin:hyprdrive:islands:zones";
 
         wl_event_source* g_islandTimer   = nullptr;
         bool             g_islandPending = false;
@@ -463,7 +468,7 @@ namespace Hyprdrive::HotCorner {
                 if (!M || !M->m_enabled)
                     continue;
                 const auto BOX = M->logicalBox();
-                if (!BOX.containsPoint(point) || point.y > BOX.y + EDGE_PX + reach || std::abs(point.x - (BOX.x + BOX.w / 2.0)) > HALF)
+                if (!BOX.containsPoint(point) || point.y > BOX.y + EDGE_PX + reach || std::abs(point.x - (BOX.x + BOX.w * std::clamp(Config::getValue<float>(KEY_ISLAND_POS), 0.F, 1.F))) > HALF)
                     continue;
                 for (const auto& OTHER : State::monitorState()->monitors())
                     if (OTHER && OTHER != M && OTHER->m_enabled && OTHER->logicalBox().containsPoint(Vector2D{point.x, BOX.y - 1}))
@@ -558,6 +563,153 @@ namespace Hyprdrive::HotCorner {
             g_islandPending = true;
             wl_event_source_timer_update(g_islandTimer, std::clamp<int>(Config::getValue<int>(KEY_ISLAND_DELAY), 1, 2000));
         }
+
+        // CUSTOM ISLANDS (islands:zones, docs/CONFIG.md): id:edge:position:width:monitors, ';'-separated.
+        // The pointer resting in one posts hyprdriveedge>>ID,MONITOR, on the island zone's delay and once-per-visit rule.
+        struct SZone {
+            std::string              id, edge;
+            double                   pos = 0.5, width = 160.0;
+            std::vector<std::string> monitors;
+        };
+
+        std::vector<std::string> splitOn(const std::string& s, char sep) {
+            std::vector<std::string> out;
+            size_t                   pos = 0;
+            while (pos <= s.size()) {
+                auto end = s.find(sep, pos);
+                if (end == std::string::npos)
+                    end = s.size();
+                out.push_back(s.substr(pos, end - pos));
+                pos = end + 1;
+            }
+            return out;
+        }
+
+        bool parseNumber(const std::string& s, double& out) {
+            char* end = nullptr;
+            out       = std::strtod(s.c_str(), &end);
+            return !s.empty() && end && *end == '\0' && std::isfinite(out);
+        }
+
+        // Re-parsed only when the string changes; an entry that does not parse is skipped.
+        const std::vector<SZone>& zones() {
+            static std::string       src;
+            static bool              parsed = false;
+            static std::vector<SZone> list;
+            const auto               NOW = Config::getValue<std::string>(KEY_ZONES);
+            if (parsed && NOW == src)
+                return list;
+            parsed = true;
+            src    = NOW;
+            list.clear();
+            for (const auto& ENTRY : splitOn(NOW, ';')) {
+                const auto F = splitOn(ENTRY, ':');
+                SZone      z;
+                if (F.size() != 5 || F[0].empty() || F[0].find_first_of(",>") != std::string::npos)
+                    continue;
+                if (F[1] != "top" && F[1] != "bottom" && F[1] != "left" && F[1] != "right")
+                    continue;
+                if (!parseNumber(F[2], z.pos) || !parseNumber(F[3], z.width) || F[4].empty())
+                    continue;
+                z.id       = F[0];
+                z.edge     = F[1];
+                z.pos      = std::clamp(z.pos, 0.0, 1.0);
+                z.width    = std::max(40.0, z.width);
+                z.monitors = splitOn(F[4], '|');
+                list.push_back(std::move(z));
+            }
+            return list;
+        }
+
+        // The monitor whose outer edge the pointer is on, within the zone's band (as islandMonitor does for the top).
+        PHLMONITOR zoneMonitor(const SZone& z, const Vector2D& point) {
+            const bool HORIZ = z.edge == "top" || z.edge == "bottom";
+            for (const auto& M : State::monitorState()->monitors()) {
+                if (!M || !M->m_enabled || std::ranges::none_of(z.monitors, [&](const std::string& n) { return n == "*" || n == M->m_name; }))
+                    continue;
+                const auto BOX = M->logicalBox();
+                if (!BOX.containsPoint(point))
+                    continue;
+                const bool NEAR = z.edge == "top" ? point.y <= BOX.y + EDGE_PX :
+                    z.edge == "bottom"            ? point.y >= BOX.y + BOX.h - EDGE_PX :
+                    z.edge == "left"              ? point.x <= BOX.x + EDGE_PX :
+                                                    point.x >= BOX.x + BOX.w - EDGE_PX;
+                const double MID = HORIZ ? BOX.x + BOX.w * z.pos : BOX.y + BOX.h * z.pos;
+                if (!NEAR || std::abs((HORIZ ? point.x : point.y) - MID) > z.width / 2.0)
+                    continue;
+                // Only an outer edge: a screen beside it would take the island's place.
+                const Vector2D PROBE = z.edge == "top" ? Vector2D{point.x, BOX.y - 1} :
+                    z.edge == "bottom"                 ? Vector2D{point.x, BOX.y + BOX.h + 1} :
+                    z.edge == "left"                   ? Vector2D{BOX.x - 1, point.y} :
+                                                         Vector2D{BOX.x + BOX.w + 1, point.y};
+                bool           taken = false;
+                for (const auto& OTHER : State::monitorState()->monitors())
+                    if (OTHER && OTHER != M && OTHER->m_enabled && OTHER->logicalBox().containsPoint(PROBE))
+                        taken = true;
+                if (!taken)
+                    return M;
+            }
+            return nullptr;
+        }
+
+        wl_event_source*                g_zoneTimer = nullptr;
+        bool                            g_zonePending = false;
+        std::string                     g_zonePendingId;
+        std::unordered_set<std::string> g_zoneLatched;
+
+        void zoneCancel() {
+            g_zonePending = false;
+            g_zonePendingId.clear();
+            if (g_zoneTimer)
+                wl_event_source_timer_update(g_zoneTimer, 0);
+        }
+
+        int zoneFire(void*) {
+            if (!g_zonePending)
+                return 0;
+            g_zonePending = false;
+            const auto ID = std::exchange(g_zonePendingId, {});
+            if (!g_pInputManager || !g_pEventManager)
+                return 0;
+            for (const auto& z : zones()) {
+                if (z.id != ID)
+                    continue;
+                const auto MONITOR = zoneMonitor(z, g_pInputManager->getMouseCoordsInternal());
+                if (!MONITOR || islandBlocked(MONITOR))
+                    return 0;
+                g_zoneLatched.insert(z.id);
+                g_pEventManager->postEvent(SHyprIPCEvent{.event = "hyprdriveedge", .data = z.id + "," + MONITOR->m_name});
+                return 0;
+            }
+            return 0;
+        }
+
+        void zonesMove() {
+            if (!g_pInputManager)
+                return;
+            const auto                      POINT = g_pInputManager->getMouseCoordsInternal();
+            std::unordered_set<std::string> inside;
+            const SZone*                    pick = nullptr;
+            PHLMONITOR                      pickMonitor;
+            for (const auto& z : zones()) {
+                const auto M = zoneMonitor(z, POINT);
+                if (!M)
+                    continue;
+                inside.insert(z.id);
+                if (!pick && !g_zoneLatched.contains(z.id)) {
+                    pick        = &z;
+                    pickMonitor = M;
+                }
+            }
+            std::erase_if(g_zoneLatched, [&](const std::string& id) { return !inside.contains(id); });
+            if (g_zonePending && !inside.contains(g_zonePendingId))
+                zoneCancel();
+            if (!pick || g_zonePending || islandBlocked(pickMonitor))
+                return;
+            g_zonePending   = true;
+            g_zonePendingId = pick->id;
+            wl_event_source_timer_update(g_zoneTimer, std::clamp<int>(Config::getValue<int>(KEY_ISLAND_DELAY), 1, 2000));
+        }
     }
 
     static void renderDragProxy(const PHLMONITOR& monitor);
@@ -571,6 +723,8 @@ namespace Hyprdrive::HotCorner {
             g_dragTimer = wl_event_loop_add_timer(g_pCompositor->m_wlEventLoop, dragFire, nullptr);
         if (!g_sidesTimer)
             g_sidesTimer = wl_event_loop_add_timer(g_pCompositor->m_wlEventLoop, sidesFire, nullptr);
+        if (!g_zoneTimer)
+            g_zoneTimer = wl_event_loop_add_timer(g_pCompositor->m_wlEventLoop, zoneFire, nullptr);
 
         g_dragRender = Event::bus()->m_events.render.stage.listen([](eRenderStage stage) {
             // Hyprland's move puts the window back to full size on every motion; each frame shrinks it again.
@@ -585,6 +739,7 @@ namespace Hyprdrive::HotCorner {
             onMove();
             islandMove();
             sidesMove();
+            zonesMove();
             dragMove();
         });
 
@@ -606,6 +761,10 @@ namespace Hyprdrive::HotCorner {
                 if (g_sidesPending) {
                     sidesCancel();
                     g_sidesLatched = true;
+                }
+                if (g_zonePending) {
+                    g_zoneLatched.insert(g_zonePendingId);
+                    zoneCancel();
                 }
                 return;
             }
@@ -688,6 +847,11 @@ namespace Hyprdrive::HotCorner {
         g_sidesTimer   = nullptr;
         g_sidesPending = false;
         g_sidesLatched = false;
+        if (g_zoneTimer)
+            wl_event_source_remove(g_zoneTimer);
+        g_zoneTimer   = nullptr;
+        g_zonePending = false;
+        g_zoneLatched.clear();
         g_islandDrag  = false;
         dragRestore();
         g_islandPending = false;

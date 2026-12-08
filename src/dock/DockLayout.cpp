@@ -48,6 +48,29 @@ float edgeMargin() {
     return islandStyle() ? 0.F : EDGE_MARGIN;
 }
 
+// dock:edge top puts the pill on the top edge; anything but "top" is the bottom.
+bool dockAtTop() {
+    return Config::getValue<std::string>(KEY_EDGE) == "top";
+}
+
+float dockPosition() {
+    return std::clamp(Config::getValue<float>(KEY_POSITION), 0.F, 1.F);
+}
+
+// The pill's reach, grown by the margin on its edge side (it still counts as on the pill).
+CBox withEdgeMargin(PHLMONITOR monitor, CBox box) {
+    const double M = edgeMargin() * monitor->m_scale;
+    if (dockAtTop())
+        box.y -= M;
+    box.height += M;
+    return box;
+}
+
+// The pointer is on the dock's edge of `box`, within `band` px of it.
+bool atDockEdge(const CBox& box, const Vector2D& p, double band) {
+    return box.containsPoint(p) && (dockAtTop() ? p.y <= box.y + band : p.y >= box.y + box.h - band);
+}
+
 // The island's spring, critically damped, from rest: its omega, and how long it
 // takes to land (omega * t = 9 is within 0.15% of the target).
 float growOmega() {
@@ -66,7 +89,7 @@ float revealProgress(const SReveal& r) {
     return WT >= 9.F ? 1.F : 1.F - (1.F + WT) * std::exp(-WT);
 }
 
-// 0 = fully out, 1 = fully tucked below the bottom edge.
+// 0 = fully out, 1 = fully tucked past its edge.
 float hiddenFraction(PHLMONITOR monitor) {
     if (!monitor)
         return 0.F;
@@ -96,7 +119,7 @@ double slideOffsetPx(PHLMONITOR monitor, double pillHeight) {
     if (!monitor)
         return 0.0;
 
-    return std::round((pillHeight + edgeMargin() * monitor->m_scale) * hiddenFraction(monitor));
+    return (dockAtTop() ? -1.0 : 1.0) * std::round((pillHeight + edgeMargin() * monitor->m_scale) * hiddenFraction(monitor));
 }
 
 // Grown rather than slid: out of the bottom edge, from a third of its width and
@@ -104,10 +127,12 @@ double slideOffsetPx(PHLMONITOR monitor, double pillHeight) {
 void growLayout(PHLMONITOR monitor, SLayout& out, float hidden) {
     const CBox   REST = out.pill;
     const double P    = std::clamp(1.0 - hidden, 0.0, 1.0);
-    const double EDGE = REST.y + REST.h + edgeMargin() * monitor->m_scale;
+    const bool   TOP  = dockAtTop();
+    const double EDGE = TOP ? REST.y - edgeMargin() * monitor->m_scale : REST.y + REST.h + edgeMargin() * monitor->m_scale;
     // Never under 2 px: Hyprland's renderBorder takes a 0-high box down with the session.
     const double W = REST.w * (0.3 + 0.7 * P), H = std::max(2.0, REST.h * P);
-    const double BOTTOM = EDGE + (REST.y + REST.h - EDGE) * P;
+    // The far side of the grown pill from the edge: its bottom, or its top when the dock is on the top edge.
+    const double BOTTOM = TOP ? EDGE + (REST.y - EDGE) * P + H : EDGE + (REST.y + REST.h - EDGE) * P;
     const Vector2D FROM = REST.middle(), TO{REST.x + REST.w / 2.0, BOTTOM - H / 2.0};
     const auto     MOVE = [&](CBox& b) {
         if (b.empty())
@@ -332,8 +357,8 @@ SLayout buildBaseLayout(PHLMONITOR monitor) {
 
     // `extend-height` false and `always-center-icons` false: a floating pill
     // sized to its contents, centred on the monitor, clear of the bottom edge.
-    const float XL = (sc<float>(monitor->m_size.x) - M.width) / 2.F;
-    const float YL = sc<float>(monitor->m_size.y) - edgeMargin() - M.height;
+    const float XL = std::clamp(dockPosition() * sc<float>(monitor->m_size.x) - M.width / 2.F, 0.F, std::max(0.F, sc<float>(monitor->m_size.x) - M.width));
+    const float YL = dockAtTop() ? edgeMargin() : sc<float>(monitor->m_size.y) - edgeMargin() - M.height;
 
     out.pill = CBox{XL * SCALE, YL * SCALE, M.width * SCALE, M.height * SCALE};
     out.pill.round();
@@ -396,12 +421,13 @@ const SLayout& baseLayout(PHLMONITOR monitor) {
     key.scale    = monitor->m_scale;
     key.iconSize = Config::getValue<int>(KEY_ICON_SIZE);
     key.radius   = Hyprdrive::Config::dockCornerRadius();
+    key.position = dockPosition();
     key.fraction = Config::getValue<float>(KEY_FRACTION);
     key.flags    = (Config::getValue<bool>(KEY_ENABLED) ? 1U : 0U) |          //
         (Config::getValue<bool>(KEY_SHOW_APPS) ? 2U : 0U) |                   //
         (Config::getValue<bool>(KEY_SHOW_APPS_TOP) ? 4U : 0U) |               //
         (Config::getValue<bool>(KEY_SHOW_APPS_EDGE) ? 8U : 0U) |              //
-        (islandStyle() ? 16U : 0U);
+        (islandStyle() ? 16U : 0U) | (dockAtTop() ? 32U : 0U);
 
     // std::unordered_map, so the reference this hands back survives a later
     // call for a DIFFERENT monitor inserting its own row.
@@ -488,7 +514,7 @@ void updateAutohide(PHLMONITOR monitor, const STally& tally) {
     const auto POINT = g_pInputManager->getMouseCoordsInternal();
     // A game that locked the pointer is aiming, not reaching for the dock.
     // NixOs-dots docs/manual.md#dock-under-a-locked-pointer
-    const bool ATEDGE = !g_pInputManager->isLocked() && BOX.containsPoint(POINT) && POINT.y >= BOX.y + BOX.h - REVEAL_BAND;
+    const bool ATEDGE = !g_pInputManager->isLocked() && atDockEdge(BOX, POINT, REVEAL_BAND);
 
     if (R.shown) {
         // Up already: it stays up while the pointer is on it, or while its
@@ -522,7 +548,7 @@ void updateAutohide(PHLMONITOR monitor, const STally& tally) {
             // out it sits BELOW its resting box, so a pointer on the part that
             // is actually on screen fell outside the resting box and read as
             // "left the dock" -- which started a hide the user never asked for.
-            reach.height += edgeMargin() * monitor->m_scale; // the margin under the pill still counts as on it
+            reach = withEdgeMargin(monitor, reach); // the margin beside the pill still counts as on it
             want = reach.containsPoint((POINT - monitor->m_position) * monitor->m_scale);
         }
     } else {
@@ -560,7 +586,7 @@ void updateAutohide(PHLMONITOR monitor, const STally& tally) {
 
         if (!want) {
             if (CBox reach = slidPill(monitor); !reach.empty()) {
-                reach.height += edgeMargin() * monitor->m_scale;
+                reach = withEdgeMargin(monitor, reach);
                 if (reach.containsPoint((POINT - monitor->m_position) * monitor->m_scale)) {
                     want      = true;
                     immediate = true;

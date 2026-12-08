@@ -13,6 +13,7 @@
 //   speed    -- anim_scale shown as a speed     (key)
 //   motion   -- Hyprdrive motion on/off (anim_scale 0 <-> remembered value)
 //   blur     -- one motion-blur site: strength (0..1 in 1/8ths) + fade (site, clock)
+//   islandsMap -- the screen-border map of every island (hdpanel islands-get/-set)
 //   gestures -- the trackpad map editor
 //   power    -- AC / battery profiles
 //   icons    -- per-app dock icons (bin/hdicons)
@@ -121,6 +122,16 @@ var sections = [
           desc: "What is blurred and darkened behind the desktop cards. Snapshot freezes a live wallpaper as the overview opens; Live keeps blurring it as it moves (more GPU); Auto is Live while it changes rarely, Snapshot while it animates. The cards always show the live desktop." },
         { type: "toggle", key: P + "light_bar_text", label: "Light bar text in the overview",
           desc: "When the top bar has no background and dark text, its text and icons turn light while the dark backdrop is behind it, and back as the overview closes." }
+      ]}
+    ]
+  },
+  {
+    id: "islands", title: "Islands", icon: "\uf0c8", group: "islands",
+    subtitle: "Every shape on the screen border, and where it sits.",
+    cards: [
+      { title: "Map", rows: [
+        { type: "islandsMap", label: "Islands",
+          desc: "The dock, on the bottom border's middle; the island, on the top border's middle; the two sides, growing on a carried window to show the other screens; and any islands you add. Drag one along its border to move it, click it to change it." }
       ]}
     ]
   },

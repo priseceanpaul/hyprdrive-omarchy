@@ -22,10 +22,10 @@ void feedPointerMotion(const Vector2D& delta) {
         // Pressure does not carry: leave the barrier, or the monitor, and the
         // push starts again from zero.
         // A held pointer presses nothing: its cursor is parked on the lock point.
-        if (pointerHeldByClient() || !BOX.containsPoint(POINT) || POINT.y < BOX.y + BOX.h - EDGE_BAND)
+        if (pointerHeldByClient() || !atDockEdge(BOX, POINT, EDGE_BAND))
             R.pressure = 0.F;
         else
-            R.pressure += sc<float>(std::max(0.0, delta.y)); // only DOWNWARD motion presses a bottom edge
+            R.pressure += sc<float>(std::max(0.0, dockAtTop() ? -delta.y : delta.y)); // only motion INTO the dock's edge presses it
 
         // Not updateAutohide: this must also pump the frame that the flip it may
         // have just armed needs, and damageIfChanged is where that lives.

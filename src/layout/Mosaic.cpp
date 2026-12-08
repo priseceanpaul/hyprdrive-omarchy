@@ -215,6 +215,8 @@ namespace Hyprdrive::Mosaic {
         if (L.pill.width < 1 || L.pill.height < 1)
             return false; // away: no dock up
         const double SC = std::max(MON->m_scale, 0.01F);
+        if (Hyprdrive::Dock::dockOnTopEdge())
+            return p.y <= MON->m_position.y + (L.pill.y + L.pill.height) / SC;
         return p.y >= MON->m_position.y + L.pill.y / SC;
     }
     // A window sliding under the pointer while it pushes is not a hover.

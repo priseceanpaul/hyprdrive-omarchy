@@ -63,6 +63,7 @@ Item {
   property bool dumpWanted: false
   property var ctlQueue: []
   property bool ctlBusy: false
+  signal ctlFinished()
 
   property string section: "overview"
   property string shownSection: "overview"
@@ -771,6 +772,7 @@ Item {
         if (d && d.ok === false)
           root.showToast("Not saved: " + (d.error || "Hyprland refused it"))
         root.ctlBusy = false
+        root.ctlFinished()
         if (ctlProc.refresh && root.ctlQueue.length === 0) root.dump()
         root.pumpCtl()
       }
@@ -1370,7 +1372,7 @@ Item {
     property var row: ({})
     property bool first: false
     readonly property bool live: root.rowEnabled(row)
-    readonly property bool wide: row.type === "gestures" || row.type === "power" || row.type === "curve" || row.type === "icons" || row.type === "searchlist" || row.type === "islandPlugins" || row.type === "sidesLayout"
+    readonly property bool wide: row.type === "gestures" || row.type === "power" || row.type === "curve" || row.type === "icons" || row.type === "searchlist" || row.type === "islandPlugins" || row.type === "sidesLayout" || row.type === "islandsMap"
     width: parent ? parent.width : 0
     implicitHeight: wide ? wideCol.implicitHeight + Style.space(24) : Math.max(labelCol.implicitHeight, controlHolder.implicitHeight) + Style.space(26)
 
@@ -1468,7 +1470,7 @@ Item {
       Loader {
         width: parent.width
         active: sr.wide
-        sourceComponent: sr.row.type === "curve" ? curveControl : sr.row.type === "gestures" ? gestureEditor : sr.row.type === "power" ? powerControl : sr.row.type === "icons" ? iconEditor : sr.row.type === "searchlist" ? searchListControl : sr.row.type === "islandPlugins" ? islandPluginsEditor : sr.row.type === "sidesLayout" ? sidesLayoutEditor : null
+        sourceComponent: sr.row.type === "curve" ? curveControl : sr.row.type === "gestures" ? gestureEditor : sr.row.type === "power" ? powerControl : sr.row.type === "icons" ? iconEditor : sr.row.type === "searchlist" ? searchListControl : sr.row.type === "islandPlugins" ? islandPluginsEditor : sr.row.type === "sidesLayout" ? sidesLayoutEditor : sr.row.type === "islandsMap" ? islandsMapEditor : null
         property var row: sr.row
         property bool live: sr.live
       }
@@ -1599,6 +1601,547 @@ Item {
                 anchors.fill: parent
                 onClicked: sle.setSide(screenRow.modelData.name, parent.modelData.v)
               }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // A line of text for the Islands map: Enter (or leaving it, with commitOnBlur) says `accepted`.
+  component IslandField: Rectangle {
+    id: ifd
+    property string text: ""
+    property string placeholder: ""
+    property bool commitOnBlur: false
+    property bool clearOnAccept: false
+    readonly property string current: ifdInput.text
+    signal accepted(string value)
+    implicitWidth: Style.space(160)
+    implicitHeight: Style.space(30)
+    radius: Style.space(8)
+    color: root.tint(root.fg, 0.03)
+    border.width: 1
+    border.color: ifdInput.activeFocus ? root.accent : root.hairline
+    onTextChanged: ifdInput.text = text
+    TextInput {
+      id: ifdInput
+      anchors.fill: parent
+      anchors.leftMargin: Style.space(10)
+      anchors.rightMargin: Style.space(10)
+      verticalAlignment: TextInput.AlignVCenter
+      color: root.fg
+      font.family: root.fontFamily
+      font.pixelSize: Style.font.bodySmall
+      selectByMouse: true
+      clip: true
+      text: ifd.text
+      onAccepted: {
+        ifd.accepted(text.trim())
+        if (ifd.clearOnAccept) text = ""
+        keys.forceActiveFocus()
+      }
+      Keys.onEscapePressed: function(e) { text = ifd.text; keys.forceActiveFocus(); e.accepted = true }
+      Keys.onUpPressed: function(e) { e.accepted = true }
+      Keys.onDownPressed: function(e) { e.accepted = true }
+      onActiveFocusChanged: if (!activeFocus && ifd.commitOnBlur && text.trim() !== ifd.text) ifd.accepted(text.trim())
+      Text {
+        textFormat: Text.PlainText
+        visible: !parent.text
+        text: ifd.placeholder
+        color: root.faint
+        font: parent.font
+        anchors.verticalCenter: parent.verticalCenter
+      }
+    }
+  }
+
+  // A small glyph button, for the Islands map's item rows.
+  component IslandTool: Rectangle {
+    id: itl
+    property string glyph: ""
+    property bool danger: false
+    property bool live: true
+    signal activated()
+    implicitWidth: Style.space(26)
+    implicitHeight: Style.space(26)
+    radius: Style.space(7)
+    opacity: live ? 1 : 0.35
+    color: itlArea.containsMouse && live ? root.tint(itl.danger ? root.urgent : root.fg, 0.12) : "transparent"
+    Behavior on color { ColorAnimation { duration: root.quick } }
+    Text {
+      textFormat: Text.PlainText
+      anchors.centerIn: parent
+      text: itl.glyph
+      color: itl.danger && itlArea.containsMouse ? root.urgent : root.dim
+      font.family: root.fontFamily
+      font.pixelSize: Style.font.caption
+    }
+    MouseArea {
+      id: itlArea
+      anchors.fill: parent
+      hoverEnabled: true
+      enabled: itl.live
+      cursorShape: Qt.PointingHandCursor
+      onClicked: itl.activated()
+    }
+  }
+
+  // Every shape on the screen border (hdpanel islands-get / islands-set): a
+  // miniature of each screen with the islands as pills on its border. Drag one
+  // along its border, click one to edit it; every change writes the whole list.
+  Component {
+    id: islandsMapEditor
+    Column {
+      id: ime
+      property var row: parent ? parent.row : ({})
+      property var list: []
+      property var screens: []
+      property string sel: ""
+      property string dragId: ""
+      property string dragEdge: ""
+      property real dragPos: 0
+      property bool wantReload: false
+      property bool cmdOpen: false
+      readonly property real pad: Style.space(26)
+      readonly property var geo: computeGeo(screens, width)
+      readonly property var pills: buildPills(list, geo)
+      readonly property var selected: byId(sel)
+      readonly property var kindColor: ({
+        dock: root.accent,
+        notch: root.fg,
+        sides: root.mix(root.bg, root.fg, 0.6),
+        custom: root.mix(root.accent, root.fg, 0.45)
+      })
+      width: parent ? parent.width : 0
+      spacing: Style.space(10)
+
+      function reload() {
+        if (root.ctlPath === "" || loadProc.running) return
+        loadProc.command = [root.ctlPath, "islands-get"]
+        loadProc.running = true
+      }
+      Component.onCompleted: { reload(); monProc.running = true }
+      Connections {
+        target: root
+        function onCtlPathChanged() { ime.reload() }
+        function onCtlFinished() {
+          if (ime.wantReload && root.ctlQueue.length === 0) { ime.wantReload = false; ime.reload() }
+        }
+      }
+      Process {
+        id: loadProc
+        stdout: StdioCollector {
+          waitForEnd: true
+          onStreamFinished: {
+            try {
+              var d = JSON.parse(String(text || ""))
+              if (Array.isArray(d)) ime.list = d
+            } catch (e) {}
+          }
+        }
+      }
+      Process {
+        id: monProc
+        command: ["hyprctl", "monitors", "-j"]
+        stdout: StdioCollector {
+          waitForEnd: true
+          onStreamFinished: {
+            var out = []
+            try {
+              var d = JSON.parse(String(text || "[]"))
+              for (var i = 0; i < d.length; i++) {
+                var m = d[i], sc = m.scale > 0 ? m.scale : 1, sw = (m.transform % 2) === 1
+                out.push({ name: m.name, x: m.x, y: m.y, w: (sw ? m.height : m.width) / sc, h: (sw ? m.width : m.height) / sc })
+              }
+            } catch (e) {}
+            ime.screens = out
+          }
+        }
+      }
+
+      function byId(id) {
+        for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i]
+        return null
+      }
+      function write(next) {
+        list = next
+        wantReload = true
+        root.runCtl(["islands-set", JSON.stringify(next)], true)
+      }
+      function patch(id, fields) {
+        var next = list.map(function(e) { return e.id === id ? Object.assign({}, e, fields) : e })
+        write(next)
+      }
+      function computeGeo(scr, w) {
+        var src = scr.length ? scr : [{ name: "", x: 0, y: 0, w: 1920, h: 1080 }]
+        var x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9
+        for (var i = 0; i < src.length; i++) {
+          x0 = Math.min(x0, src[i].x); y0 = Math.min(y0, src[i].y)
+          x1 = Math.max(x1, src[i].x + src[i].w); y1 = Math.max(y1, src[i].y + src[i].h)
+        }
+        var bw = x1 - x0, bh = y1 - y0
+        var s = Math.min((w - 2 * pad) / bw, Style.space(200) / bh)
+        if (!(s > 0)) s = 0.05
+        var ox = (w - bw * s) / 2
+        var rects = []
+        for (var j = 0; j < src.length; j++)
+          rects.push({ name: src[j].name, x: ox + (src[j].x - x0) * s, y: pad + (src[j].y - y0) * s, w: src[j].w * s, h: src[j].h * s })
+        return { rects: rects, height: bh * s + 2 * pad }
+      }
+      function buildPills(items, g) {
+        var out = []
+        for (var i = 0; i < items.length; i++) {
+          var it = items[i], all = !it.monitors || it.monitors.length === 0 || it.monitors.indexOf("*") >= 0
+          for (var j = 0; j < g.rects.length; j++)
+            if (all || it.monitors.indexOf(g.rects[j].name) >= 0)
+              out.push({ id: it.id, kind: it.kind, name: it.name, edge: it.edge, pos: it.position, enabled: it.enabled, r: g.rects[j] })
+        }
+        return out
+      }
+      function clamp01(v) { return Math.max(0, Math.min(1, v)) }
+      function dragTo(p, at) {
+        var r = p.r, edge = p.edge
+        if (p.kind === "dock") edge = at.y < r.y + r.h / 2 ? "top" : "bottom"
+        else if (p.kind === "custom") {
+          var best = Math.abs(at.y - r.y)
+          edge = "top"
+          var d = [["bottom", Math.abs(at.y - r.y - r.h)], ["left", Math.abs(at.x - r.x)], ["right", Math.abs(at.x - r.x - r.w)]]
+          for (var i = 0; i < d.length; i++) if (d[i][1] < best) { best = d[i][1]; edge = d[i][0] }
+        }
+        dragId = p.id
+        dragEdge = edge
+        dragPos = clamp01(edge === "left" || edge === "right" ? (at.y - r.y) / r.h : (at.x - r.x) / r.w)
+      }
+      function drop() {
+        var id = dragId, edge = dragEdge, pos = Math.round(dragPos * 1000) / 1000
+        dragId = ""
+        if (id !== "") patch(id, { edge: edge, position: pos })
+      }
+      function addIsland() {
+        var n = 1
+        while (byId("custom-" + n) || list.some(function(e) { return e.name === "Island " + n })) n++
+        var entry = { id: "custom-" + n, name: "Island " + n, kind: "custom", edge: "top", position: 0.25, width: 160, monitors: ["*"], enabled: true, items: [] }
+        write(list.concat([entry]))
+        sel = entry.id
+      }
+      function removeIsland(id) {
+        sel = ""
+        write(list.filter(function(e) { return e.id !== id }))
+      }
+      function addItem(it) {
+        var cur = selected
+        if (cur) patch(cur.id, { items: (cur.items || []).concat([it]) })
+      }
+      function moveItem(i, by) {
+        var cur = selected, items = cur ? (cur.items || []).slice() : []
+        var j = i + by
+        if (j < 0 || j >= items.length) return
+        var t = items[i]; items[i] = items[j]; items[j] = t
+        patch(cur.id, { items: items })
+      }
+      function dropItem(i) {
+        var cur = selected, items = cur ? (cur.items || []).slice() : []
+        items.splice(i, 1)
+        patch(cur.id, { items: items })
+      }
+      function monitorOn(cur, name) {
+        return cur.monitors.indexOf("*") >= 0 || cur.monitors.indexOf(name) >= 0
+      }
+      function toggleMonitor(cur, name) {
+        var names = screens.map(function(s) { return s.name })
+        var now = cur.monitors.indexOf("*") >= 0 ? names.slice() : cur.monitors.slice()
+        var at = now.indexOf(name)
+        if (at >= 0) now.splice(at, 1)
+        else now.push(name)
+        patch(cur.id, { monitors: now.length === 0 || now.length === names.length ? ["*"] : now })
+      }
+      function pluginName(id) {
+        for (var i = 0; i < IslandHost.plugins.length; i++) if (IslandHost.plugins[i].id === id) return IslandHost.plugins[i].name
+        return id
+      }
+      function itemLabel(it) {
+        if (it.type === "action") return it.action.charAt(0).toUpperCase() + it.action.slice(1)
+        if (it.type === "plugin") return pluginName(it.id)
+        if (it.type === "command") return (it.icon ? it.icon + "  " : "") + (it.label || it.exec)
+        return it.src || ""
+      }
+      function itemKind(it) { return it.type === "action" ? "Action" : it.type === "plugin" ? "Plugin" : it.type === "command" ? "Command" : "Widget" }
+      function addOptions() {
+        var out = []
+        var acts = ["lock", "suspend", "reboot", "shutdown", "logout"]
+        for (var i = 0; i < acts.length; i++) out.push({ value: "action:" + acts[i], label: acts[i].charAt(0).toUpperCase() + acts[i].slice(1), note: "Action" })
+        for (var j = 0; j < IslandHost.plugins.length; j++) out.push({ value: "plugin:" + IslandHost.plugins[j].id, label: IslandHost.plugins[j].name, note: "Plugin panel" })
+        out.push({ value: "command", label: "Command...", note: "An icon, a label and a shell command" })
+        return out
+      }
+
+      // ------------------------------------------------------------ the map
+      Item {
+        id: mapItem
+        width: ime.width
+        height: ime.geo.height
+        Repeater {
+          model: ime.geo.rects
+          Rectangle {
+            required property var modelData
+            x: modelData.x; y: modelData.y; width: modelData.w; height: modelData.h
+            radius: Style.space(8)
+            color: root.tint(root.fg, 0.03)
+            border.width: 1
+            border.color: root.tint(root.fg, 0.28)
+            Text {
+              textFormat: Text.PlainText
+              anchors.centerIn: parent
+              text: parent.modelData.name
+              color: root.faint
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.caption
+            }
+          }
+        }
+        Repeater {
+          model: ime.pills
+          Rectangle {
+            id: pill
+            required property var modelData
+            readonly property bool dragging: ime.dragId === modelData.id
+            readonly property string edge: dragging ? ime.dragEdge : modelData.edge
+            readonly property real pos: dragging ? ime.dragPos : modelData.pos
+            readonly property bool horiz: edge === "top" || edge === "bottom"
+            readonly property real cx: horiz ? modelData.r.x + pos * modelData.r.w : (edge === "left" ? modelData.r.x : modelData.r.x + modelData.r.w)
+            readonly property real cy: horiz ? (edge === "top" ? modelData.r.y : modelData.r.y + modelData.r.h) : modelData.r.y + pos * modelData.r.h
+            property bool moved: false
+            property point pressAt
+            width: pillText.implicitWidth + Style.space(18)
+            height: Style.space(20)
+            radius: height / 2
+            x: cx - width / 2
+            y: cy - height / 2
+            z: dragging ? 3 : (ime.sel === modelData.id ? 2 : 1)
+            color: ime.kindColor[modelData.kind] || root.accent
+            opacity: modelData.enabled ? 1 : 0.35
+            border.width: ime.sel === modelData.id ? 2 : 0
+            border.color: root.fg
+            scale: dragging ? 1.08 : 1
+            Behavior on scale { NumberAnimation { duration: root.quick; easing.type: Easing.OutCubic } }
+            Text {
+              id: pillText
+              textFormat: Text.PlainText
+              anchors.centerIn: parent
+              text: pill.modelData.name
+              color: root.bg
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.caption
+              font.weight: Font.DemiBold
+            }
+            MouseArea {
+              anchors.fill: parent
+              anchors.margins: -Style.space(3)
+              cursorShape: pill.dragging ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+              onPressed: function(m) { pill.pressAt = mapToItem(mapItem, m.x, m.y); pill.moved = false }
+              onPositionChanged: function(m) {
+                if (!pressed) return
+                var at = mapToItem(mapItem, m.x, m.y)
+                if (!pill.moved && Math.abs(at.x - pill.pressAt.x) + Math.abs(at.y - pill.pressAt.y) < 5) return
+                pill.moved = true
+                ime.dragTo(pill.modelData, at)
+              }
+              onReleased: {
+                if (pill.moved) ime.drop()
+                else ime.sel = ime.sel === pill.modelData.id ? "" : pill.modelData.id
+              }
+            }
+          }
+        }
+      }
+
+      Row {
+        spacing: Style.space(10)
+        GhostButton { label: "Add island"; glyph: ""; onActivated: ime.addIsland() }
+        Text {
+          anchors.verticalCenter: parent.verticalCenter
+          visible: !ime.selected
+          text: "Click an island to edit it, or drag it along its border."
+          color: root.dim
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+      }
+
+      // ------------------------------------------------------- the selection
+      Rectangle {
+        id: imeCard
+        visible: !!ime.selected
+        width: parent.width
+        implicitHeight: imeCol.implicitHeight + Style.space(24)
+        height: visible ? implicitHeight : 0
+        radius: Style.space(10)
+        color: root.tint(root.fg, 0.03)
+        border.width: 1
+        border.color: root.hairline
+        readonly property var cur: ime.selected
+        readonly property bool custom: !!cur && cur.kind === "custom"
+        Column {
+          id: imeCol
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.top: parent.top
+          anchors.margins: Style.space(12)
+          spacing: Style.space(10)
+
+          Row {
+            spacing: Style.space(10)
+            width: parent.width
+            Item {
+              width: parent.width - toggleRow.width - Style.space(10)
+              height: Style.space(30)
+              IslandField {
+                visible: imeCard.custom
+                anchors.fill: parent
+                text: imeCard.cur ? imeCard.cur.name : ""
+                commitOnBlur: true
+                onAccepted: function(v) { if (v !== "" && imeCard.cur) ime.patch(imeCard.cur.id, { name: v }) }
+              }
+              Text {
+                visible: !imeCard.custom
+                anchors.verticalCenter: parent.verticalCenter
+                text: (imeCard.cur ? imeCard.cur.name : "") + "  -  built in, drag it along its border"
+                color: root.fg
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.body
+              }
+            }
+            Row {
+              id: toggleRow
+              spacing: Style.space(10)
+              anchors.verticalCenter: parent.verticalCenter
+              Switch {
+                anchors.verticalCenter: parent.verticalCenter
+                checked: imeCard.cur ? imeCard.cur.enabled : false
+                onToggled: ime.patch(imeCard.cur.id, { enabled: !imeCard.cur.enabled })
+              }
+              GhostButton {
+                visible: imeCard.custom
+                label: "Delete"; glyph: ""; danger: true
+                onActivated: ime.removeIsland(imeCard.cur.id)
+              }
+            }
+          }
+
+          Column {
+            visible: imeCard.custom
+            width: parent.width
+            spacing: Style.space(10)
+            Row {
+              spacing: Style.space(6)
+              Text {
+                anchors.verticalCenter: parent.verticalCenter
+                width: Style.space(70)
+                text: "Screens"
+                color: root.dim
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.caption
+              }
+              Rectangle {
+                readonly property bool sel: !!imeCard.cur && imeCard.cur.monitors.indexOf("*") >= 0
+                width: Style.space(50); height: Style.space(26); radius: height / 2
+                color: sel ? root.accent : Qt.rgba(root.fg.r, root.fg.g, root.fg.b, 0.08)
+                Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: "All"; color: parent.sel ? root.bg : root.fg; font.family: root.fontFamily; font.pixelSize: Style.font.caption }
+                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: ime.patch(imeCard.cur.id, { monitors: ["*"] }) }
+              }
+              Repeater {
+                model: ime.screens
+                Rectangle {
+                  required property var modelData
+                  readonly property bool sel: !!imeCard.cur && imeCard.cur.monitors.indexOf("*") < 0 && ime.monitorOn(imeCard.cur, modelData.name)
+                  width: monText.implicitWidth + Style.space(22); height: Style.space(26); radius: height / 2
+                  color: sel ? root.accent : Qt.rgba(root.fg.r, root.fg.g, root.fg.b, 0.08)
+                  Text { id: monText; anchors.centerIn: parent; textFormat: Text.PlainText; text: parent.modelData.name; color: parent.sel ? root.bg : root.fg; font.family: root.fontFamily; font.pixelSize: Style.font.caption }
+                  MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: ime.toggleMonitor(imeCard.cur, parent.modelData.name) }
+                }
+              }
+            }
+
+            Text {
+              visible: !imeCard.cur || (imeCard.cur.items || []).length === 0
+              text: "No items yet. Add one, or ask the agent below."
+              color: root.dim
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.caption
+            }
+            Repeater {
+              model: imeCard.cur ? imeCard.cur.items || [] : []
+              Item {
+                id: itemRow
+                required property var modelData
+                required property int index
+                width: imeCol.width
+                height: Style.space(30)
+                Text {
+                  id: itemKind
+                  anchors.verticalCenter: parent.verticalCenter
+                  width: Style.space(70)
+                  text: ime.itemKind(itemRow.modelData)
+                  color: root.faint
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.caption
+                }
+                Text {
+                  anchors.left: itemKind.right
+                  anchors.right: itemTools.left
+                  anchors.verticalCenter: parent.verticalCenter
+                  text: ime.itemLabel(itemRow.modelData)
+                  color: root.fg
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.body
+                  elide: Text.ElideRight
+                }
+                Row {
+                  id: itemTools
+                  anchors.right: parent.right
+                  anchors.verticalCenter: parent.verticalCenter
+                  IslandTool { glyph: ""; live: itemRow.index > 0; onActivated: ime.moveItem(itemRow.index, -1) }
+                  IslandTool { glyph: ""; live: itemRow.index < (imeCard.cur.items || []).length - 1; onActivated: ime.moveItem(itemRow.index, 1) }
+                  IslandTool { glyph: ""; danger: true; onActivated: ime.dropItem(itemRow.index) }
+                }
+              }
+            }
+
+            GhostButton {
+              id: addBtn
+              label: "Add"; glyph: ""
+              onActivated: menuLayer.openFor(addBtn, ime.addOptions(), "", "plain", function(v) {
+                if (v === "command") ime.cmdOpen = true
+                else if (v.indexOf("action:") === 0) ime.addItem({ type: "action", action: v.substring(7) })
+                else if (v.indexOf("plugin:") === 0) ime.addItem({ type: "plugin", id: v.substring(7) })
+              })
+            }
+            Row {
+              visible: ime.cmdOpen
+              spacing: Style.space(6)
+              IslandField { id: cmdIcon; width: Style.space(70); placeholder: "Icon" }
+              IslandField { id: cmdLabel; width: Style.space(130); placeholder: "Label" }
+              IslandField { id: cmdExec; width: Math.max(Style.space(160), imeCol.width - Style.space(70 + 130 + 100 + 24)); placeholder: "Command" }
+              GhostButton {
+                label: "Add command"; emphasis: true
+                onActivated: {
+                  if (cmdExec.current.trim() === "") return
+                  ime.addItem({ type: "command", icon: cmdIcon.current.trim(), label: cmdLabel.current.trim(), exec: cmdExec.current.trim() })
+                  ime.cmdOpen = false
+                }
+              }
+            }
+          }
+
+          IslandField {
+            width: parent.width
+            placeholder: "Ask the agent to add..."
+            clearOnAccept: true
+            onAccepted: function(v) {
+              if (v === "" || !imeCard.cur) return
+              root.runCtl(["islands-ask", imeCard.cur.id, v], false)
+              root.showToast("Asking the agent...")
             }
           }
         }

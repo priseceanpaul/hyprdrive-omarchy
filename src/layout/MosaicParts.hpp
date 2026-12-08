@@ -2305,8 +2305,16 @@ namespace Hyprdrive::Mosaic {
                 const CBox PILL = Dock::roomPillGlobal(MON);
                 if (PILL.w >= 1 && PILL.h >= 1) {
                     static auto  PBORDER = CConfigValue<::Config::INTEGER>("general:border_size");
-                    const double LIMIT   = PILL.y - innerGap() - std::max<int64_t>(0, *PBORDER);
-                    AREA.h               = std::min(AREA.h, LIMIT - AREA.y);
+                    if (Dock::dockOnTopEdge()) {
+                        const double START = PILL.y + PILL.h + innerGap() + std::max<int64_t>(0, *PBORDER);
+                        if (START > AREA.y) {
+                            AREA.h -= START - AREA.y;
+                            AREA.y = START;
+                        }
+                    } else {
+                        const double LIMIT = PILL.y - innerGap() - std::max<int64_t>(0, *PBORDER);
+                        AREA.h             = std::min(AREA.h, LIMIT - AREA.y);
+                    }
                 }
             }
             if (AREA.w < 1 || AREA.h < 1)

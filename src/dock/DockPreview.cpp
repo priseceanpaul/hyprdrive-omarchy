@@ -412,7 +412,9 @@ CBox panelTarget(PHLMONITOR monitor, const SLayout& layout, const std::vector<PH
     const float MAXX   = sc<float>(monitor->m_size.x) * SCALE - WIDTH - MARGIN;
     const float X      = std::clamp(CX - WIDTH / 2.F, MARGIN, std::max(MARGIN, MAXX));
 
-    return CBox{std::round(X), std::round(sc<float>(layout.pill.y) - PANEL_GAP * SCALE - HEIGHT), WIDTH, HEIGHT};
+    // A top dock's panel hangs below its pill.
+    const float Y = dockAtTop() ? sc<float>(layout.pill.y + layout.pill.height) + PANEL_GAP * SCALE : sc<float>(layout.pill.y) - PANEL_GAP * SCALE - HEIGHT;
+    return CBox{std::round(X), std::round(Y), WIDTH, HEIGHT};
 }
 
 // A quarter of Hyprland's corner: |x|^p + |y|^p = r^p about (cx, cy), the
@@ -576,7 +578,7 @@ static void organicPlate(PHLMONITOR monitor, const std::vector<SPanelBand>& band
 CBox panelRiseOrigin(const SLayout& layout, const CBox& anchor) {
     CBox origin = anchor;
     origin.height = 1;
-    origin.y      = sc<float>(layout.pill.y) - 1;
+    origin.y      = dockAtTop() ? sc<float>(layout.pill.y + layout.pill.height) : sc<float>(layout.pill.y) - 1;
     origin.round();
     return origin;
 }
@@ -720,7 +722,12 @@ void renderHoverPreview(PHLMONITOR monitor, const SLayout& layout, const CBox& a
     const float SCALE = std::max(monitor->m_scale, 0.01F);
     // Never let the growing plate (or its live window thumbnails) eat the pill.
     // The rise origin sits on the dock's top edge; this is the belt.
-    if (const double LIMIT = layout.pill.y; DRAWN.y + DRAWN.height > LIMIT)
+    if (dockAtTop()) {
+        if (const double LIMIT = layout.pill.y + layout.pill.height; DRAWN.y < LIMIT) {
+            DRAWN.height = std::max(0.0, DRAWN.y + DRAWN.height - LIMIT);
+            DRAWN.y      = LIMIT;
+        }
+    } else if (const double LIMIT = layout.pill.y; DRAWN.y + DRAWN.height > LIMIT)
         DRAWN.height = std::max(0.0, LIMIT - DRAWN.y);
     DRAWN.round();
 
@@ -855,7 +862,12 @@ void renderHoverPreview(PHLMONITOR monitor, const SLayout& layout, const CBox& a
     // is never a frame of "left the dock". Cells and frost stay on DRAWN.
     g_hover.drawn = DRAWN;
     if (!g_hover.panel->out) {
-        if (const double LIMIT = layout.pill.y; g_hover.drawn.y + g_hover.drawn.height < LIMIT)
+        if (dockAtTop()) {
+            if (const double LIMIT = layout.pill.y + layout.pill.height; g_hover.drawn.y > LIMIT) {
+                g_hover.drawn.height += g_hover.drawn.y - LIMIT;
+                g_hover.drawn.y = LIMIT;
+            }
+        } else if (const double LIMIT = layout.pill.y; g_hover.drawn.y + g_hover.drawn.height < LIMIT)
             g_hover.drawn.height = LIMIT - g_hover.drawn.y;
     }
     g_hover.cells.clear();
@@ -1099,8 +1111,8 @@ std::optional<CBox> dockDamageRegion(PHLMONITOR monitor, const SLayout& layout) 
     // slid box is lower (or gone entirely) and the pixels being cleared are the
     // ones it used to occupy, up at the resting height.
     const auto& BASE = baseLayout(monitor);
-    if (BASE.pill.empty())
-        return std::nullopt; // nothing to reason about; the caller gets the lot
+    if (BASE.pill.empty() || dockAtTop())
+        return std::nullopt; // nothing to reason about (or a top dock, which this bottom-up reach does not model): the caller gets the lot
 
     double top = std::min(sc<double>(BASE.pill.y), layout.pill.empty() ? sc<double>(BASE.pill.y) : sc<double>(layout.pill.y));
 

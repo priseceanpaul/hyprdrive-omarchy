@@ -528,6 +528,14 @@ static void registerConfigValuesFor() {
                                     Hyprlang::STRING{""}));
     addKey(makeShared<CIntValue>(KEY("sides:delay_ms"), "how long the pointer rests on that edge before the sides island opens", 120, SIntValueOptions{.min = 0, .max = 1000}));
     addKey(makeShared<CIntValue>(KEY("sides:zone_height"), "how tall the band in the middle of that edge is that opens the sides island", 360, SIntValueOptions{.min = 80, .max = 1600}));
+    addKey(makeShared<CFloatValue>(KEY("island:position"), "where along the top edge the island's zone band and body are centred: 0 left, 1 right", 0.5F, SFloatValueOptions{.min = 0.F, .max = 1.F}));
+    addKey(makeShared<CFloatValue>(KEY("sides:position_left"), "where along the left edge the sides island's zone and body are centred: 0 top, 1 bottom", 0.5F, SFloatValueOptions{.min = 0.F, .max = 1.F}));
+    addKey(makeShared<CFloatValue>(KEY("sides:position_right"), "where along the right edge the sides island's zone and body are centred: 0 top, 1 bottom", 0.5F, SFloatValueOptions{.min = 0.F, .max = 1.F}));
+    addKey(makeShared<CStringValue>(KEY("dock:edge"), "which edge the dock sits on: bottom or top (anything else is bottom)", Hyprlang::STRING{"bottom"}));
+    addKey(makeShared<CFloatValue>(KEY("dock:position"), "where along its edge the dock is centred, kept fully on the monitor: 0 start, 1 end", 0.5F, SFloatValueOptions{.min = 0.F, .max = 1.F}));
+    addKey(makeShared<CStringValue>(KEY("islands:zones"),
+                                    "custom islands' edge zones: ;-separated id:edge:position:width:monitors (edge top/bottom/left/right, width in px, monitors * or names joined by |); the pointer resting there posts hyprdriveedge>>ID,MONITOR",
+                                    Hyprlang::STRING{"power:top:0.85:160:*"}));
     addKey(makeShared<CBoolValue>(KEY("dock:grow"), "the autohidden dock grows out of the bottom edge on the island's spring, instead of sliding", true));
     addKey(makeShared<CBoolValue>(KEY("dock:island_style"), "the dock sits on the bottom edge like the island on the top one: square below, ears into the edge", false));
     addKey(makeShared<CBoolValue>(KEY("gestures:keep_swipe"),

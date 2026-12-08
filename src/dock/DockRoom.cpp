@@ -48,7 +48,8 @@ namespace Hyprdrive::DockRoom {
         static auto PBORDER = CConfigValue<Config::INTEGER>("general:border_size");
         const auto* GAPSIN  = sc<Config::CCssGapData*>(PGAPSIN.ptr());
         const double GAP    = std::max<double>(0.0, (GAPSIN ? GAPSIN->m_bottom + GAPSIN->m_top : 0) + std::max<int64_t>(0, *PBORDER));
-        const double LIMIT = PILL.y - GAP;
+        const bool   TOP   = Dock::dockOnTopEdge();
+        const double LIMIT = TOP ? PILL.y + PILL.h + GAP : PILL.y - GAP;
 
         // Twice: trimming the box can change which gaps Hyprland puts at its
         // bottom (screen edge vs. inner), so the first trim can land a few px
@@ -58,14 +59,19 @@ namespace Hyprdrive::DockRoom {
             const CBox GOAL{W->position(Desktop::View::IGeometric::GEOMETRIC_GOAL), W->size(Desktop::View::IGeometric::GEOMETRIC_GOAL)};
             if (!overlapsX(GOAL, PILL))
                 return;
-            const double OVER = GOAL.y + GOAL.h - LIMIT;
+            const double OVER = TOP ? LIMIT - GOAL.y : GOAL.y + GOAL.h - LIMIT;
             if (OVER <= 0.5)
                 return;
             if (trimmed.logicalBox.h - OVER < 80.0) // never crush a window to nothing
                 return;
             trimmed.logicalBox.h -= OVER;
-            if (!trimmed.visualBox.empty())
+            if (TOP)
+                trimmed.logicalBox.y += OVER;
+            if (!trimmed.visualBox.empty()) {
                 trimmed.visualBox.h -= OVER;
+                if (TOP)
+                    trimmed.visualBox.y += OVER;
+            }
             original(target, trimmed, flags);
         }
     }

@@ -481,6 +481,8 @@ std::string menuTraceReport(bool clear);
 // its RESTING box (no hover magnification), and empty whenever they should not
 // (autohide on, dock off, dock:windows_make_room off).
 CBox roomPillGlobal(PHLMONITOR monitor);
+// dock:edge is top: tiled windows make room below the pill, and the dock band is the top.
+bool dockOnTopEdge();
 void restoreWithFlight(PHLMONITOR monitor, PHLWINDOW window);
 
 // P0's settleFlights lived here. It is Flight::abortAll(reason) now --

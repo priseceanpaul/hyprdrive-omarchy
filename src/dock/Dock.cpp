@@ -491,7 +491,11 @@ void renderTooltip(PHLMONITOR monitor, const SLayout& layout, const CBox& anchor
     // uses -- the host styles both with one css rule and this is that decision
     // in code.
     const float BOTTOM = g_tip.bottomY > 0.F ? g_tip.bottomY : sc<float>(layout.pill.y);
-    OverviewRender::labelPill(monitor, g_tip.name, CX, BOTTOM - OverviewRender::LABEL_PILL_GAP * SCALE, ALPHA, SCALE);
+    // A top dock's label hangs below the pill: its bottom is the pill's bottom plus the gap and its own height.
+    const float LABELBOTTOM = dockAtTop() && g_tip.bottomY <= 0.F ?
+        sc<float>(layout.pill.y + layout.pill.height) + OverviewRender::LABEL_PILL_GAP * SCALE + sc<float>(OverviewRender::labelPillBox(monitor, g_tip.name, CX, 0.0, SCALE).height) :
+        BOTTOM - OverviewRender::LABEL_PILL_GAP * SCALE;
+    OverviewRender::labelPill(monitor, g_tip.name, CX, LABELBOTTOM, ALPHA, SCALE);
 }
 }
 
@@ -816,9 +820,9 @@ static uint32_t packColor(const CHyprColor& c) {
 }
 
 // `edge` > 0: the ear's curve stroked that wide in `ec`, carrying the border on.
-static SP<Render::ITexture> islandEar(int size, const CHyprColor& c, bool right, int edge = 0, const CHyprColor& ec = {}) {
-    static std::map<std::tuple<int, uint32_t, bool, int, uint32_t>, SP<Render::ITexture>> cache;
-    const auto KEY = std::make_tuple(size, packColor(c), right, edge, edge > 0 ? packColor(ec) : 0U);
+static SP<Render::ITexture> islandEar(int size, const CHyprColor& c, bool right, bool top, int edge = 0, const CHyprColor& ec = {}) {
+    static std::map<std::tuple<int, uint32_t, bool, int, uint32_t, bool>, SP<Render::ITexture>> cache;
+    const auto KEY = std::make_tuple(size, packColor(c), right, edge, edge > 0 ? packColor(ec) : 0U, top);
     if (const auto IT = cache.find(KEY); IT != cache.end())
         return IT->second;
     if (cache.size() > 64)
@@ -830,13 +834,13 @@ static SP<Render::ITexture> islandEar(int size, const CHyprColor& c, bool right,
         cairo_set_source_rgba(cr, c.r, c.g, c.b, c.a);
         cairo_paint(cr);
         cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
-        cairo_arc(cr, right ? size : 0, 0, size, 0, 2 * M_PI);
+        cairo_arc(cr, right ? size : 0, top ? size : 0, size, 0, 2 * M_PI);
         cairo_fill(cr);
         if (edge > 0) {
             cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
             cairo_set_source_rgba(cr, ec.r, ec.g, ec.b, ec.a);
             cairo_set_line_width(cr, edge);
-            cairo_arc(cr, right ? size : 0, 0, size + edge / 2.0, 0, 2 * M_PI);
+            cairo_arc(cr, right ? size : 0, top ? size : 0, size + edge / 2.0, 0, 2 * M_PI);
             cairo_stroke(cr);
         }
         cairo_surface_flush(surface);
@@ -856,17 +860,18 @@ static CHyprColor islandTint() {
 }
 
 // `edge`: the pill's own border colour, so the ears carry it on unbroken.
-static void renderIslandEars(PHLMONITOR monitor, const CBox& pill, const CHyprColor& edge, const CHyprColor* tint = nullptr) {
+// `top`: the plate hangs from the top edge (a top dock), so its ears are mirrored.
+static void renderIslandEars(PHLMONITOR monitor, const CBox& pill, const CHyprColor& edge, const CHyprColor* tint = nullptr, bool top = false) {
     const int SIZE = sc<int>(std::round(std::min<double>(10.0 * monitor->m_scale, pill.h)));
     if (SIZE < 2)
         return;
     const CHyprColor C    = tint ? *tint : islandTint();
     const bool       EDGE = Config::getValue<bool>(KEY_ISLAND_EDGE);
     const int        BW   = EDGE ? std::max(1, Hyprdrive::Config::getValue<int>("general:border_size")) : 0;
-    const double     Y    = std::round(pill.y + pill.h - SIZE);
+    const double     Y    = top ? std::round(pill.y) : std::round(pill.y + pill.h - SIZE);
     for (const bool RIGHT : {false, true}) {
         CTexPassElement::SRenderData data;
-        data.tex = islandEar(SIZE, C, RIGHT, BW, edge);
+        data.tex = islandEar(SIZE, C, RIGHT, top, BW, edge);
         data.box = CBox{RIGHT ? std::round(pill.x + pill.w) : std::round(pill.x) - SIZE, Y, sc<double>(SIZE), sc<double>(SIZE)};
         data.a   = 1.F;
         if (data.tex && Stacks::drawableBox(data.box))
@@ -920,6 +925,10 @@ void stylePlate(PHLMONITOR monitor, const CBox& box, int rounding, float alpha, 
 
 void minimizeWithFlight(PHLMONITOR monitor, PHLWINDOW window, bool bounceOnLand, std::optional<CBox> startBox) {
     Flight::minimize(monitor, window, bounceOnLand, startBox);
+}
+
+bool dockOnTopEdge() {
+    return dockAtTop();
 }
 
 CBox roomPillGlobal(PHLMONITOR monitor) {
@@ -1056,9 +1065,11 @@ static bool dockInUse(PHLMONITOR monitor, const SLayout& layout, const Vector2D&
         return false;
     CBox reach = layout.pill;
     reach.height += EDGE_MARGIN * monitor->m_scale;
+    if (dockAtTop())
+        reach.y -= EDGE_MARGIN * monitor->m_scale;
     const auto BOX    = monitor->logicalBox();
     const auto POINT  = g_pInputManager->getMouseCoordsInternal();
-    const bool ATEDGE = BOX.containsPoint(POINT) && POINT.y >= BOX.y + BOX.h - REVEAL_BAND;
+    const bool ATEDGE = atDockEdge(BOX, POINT, REVEAL_BAND);
     // The dock's own menu holds it out; the overview's (an overlay menu) is not the dock's.
     return reach.containsPoint(mouse) || ATEDGE || dockMenuOpen() || panelHoldsDock(monitor) || Stacks::holdsDock(monitor) || dragging() || DockDrop::draggingOut() ||
         dragGlow(monitor, layout, mouse) > 0.001F;
@@ -1069,6 +1080,12 @@ float dragGlow(PHLMONITOR monitor, const SLayout& layout, const Vector2D& mouse)
         return 0.F;
 
     const float H       = sc<float>(monitor->m_size.y) * monitor->m_scale;
+    if (dockAtTop()) {
+        const float BANDEND = H * DRAG_GLOW_BAND, PILLEND = sc<float>(layout.pill.y + layout.pill.height);
+        if (sc<float>(mouse.y) >= BANDEND || PILLEND >= BANDEND)
+            return 0.F;
+        return std::clamp((BANDEND - sc<float>(mouse.y)) / (BANDEND - PILLEND), 0.F, 1.F);
+    }
     const float BANDTOP = H * (1.F - DRAG_GLOW_BAND);
     const float PILLTOP = sc<float>(layout.pill.y);
 
@@ -1153,7 +1170,7 @@ void renderUrgentHop(PHLMONITOR monitor) {
             continue;
         CTexPassElement::SRenderData d;
         d.tex = TEX;
-        d.box = CBox{IB.x, EDGE - UP, IB.width, IB.height};
+        d.box = dockAtTop() ? CBox{IB.x, UP - IB.height, IB.width, IB.height} : CBox{IB.x, EDGE - UP, IB.width, IB.height};
         d.a   = 1.F;
         g_pHyprRenderer->m_renderPass.add(makeUnique<CTexPassElement>(d));
     }
@@ -1185,7 +1202,7 @@ bool renderStackPeek(PHLMONITOR monitor) {
         const float UP    = std::round(CURVE * 0.55F * sc<float>(IB.height));
         if (UP < 1.F)
             continue;
-        const CBox  AT{IB.x, EDGE - UP, IB.width, IB.height};
+        const CBox  AT = dockAtTop() ? CBox{IB.x, UP - IB.height, IB.width, IB.height} : CBox{IB.x, EDGE - UP, IB.width, IB.height};
         if (!Stacks::drawCell(monitor, ITEM, AT, 1.F, DockTilt::SPose{}))
             if (const auto TEX = OverviewRender::appIcon(ITEM.icon, false, false, restingIconPx(monitor)); TEX && TEX->ok() && Stacks::drawableBox(AT)) {
                 CTexPassElement::SRenderData d;
@@ -1306,7 +1323,9 @@ void render(PHLMONITOR monitor) {
     // Island style: the bottom corners run off screen, and two ears join the edge.
     const auto COLOR      = BorderFade::color(monitor, BorderFade::key("dock-pill", sc<uint64_t>(monitor->m_id)), dockInUse(monitor, LAYOUT, MOUSELOCAL),
                                               Hyprdrive::Config::restingBorderColor(), Hyprdrive::Config::highlightColor().modifyA(1.F));
-    const CBox PLATE = islandStyle() ? CBox{LAYOUT.pill.x, LAYOUT.pill.y, LAYOUT.pill.w, LAYOUT.pill.h + LAYOUT.rounding} : LAYOUT.pill;
+    const CBox PLATE = islandStyle() ? (dockAtTop() ? CBox{LAYOUT.pill.x, LAYOUT.pill.y - LAYOUT.rounding, LAYOUT.pill.w, LAYOUT.pill.h + LAYOUT.rounding} :
+                                                      CBox{LAYOUT.pill.x, LAYOUT.pill.y, LAYOUT.pill.w, LAYOUT.pill.h + LAYOUT.rounding}) :
+                                     LAYOUT.pill;
     if (islandStyle()) {
         queueDockFrost(monitor, PLATE, LAYOUT.rounding, 1.F, {}, nullptr, false, 2.F, INT_MIN, INT_MIN);
         CRectPassElement::SRectData fill;
@@ -1316,7 +1335,7 @@ void render(PHLMONITOR monitor) {
         fill.roundingPower = 2.F;
         if (Stacks::drawableBox(PLATE))
             g_pHyprRenderer->m_renderPass.add(makeUnique<CRectPassElement>(fill));
-        renderIslandEars(monitor, LAYOUT.pill, COLOR);
+        renderIslandEars(monitor, LAYOUT.pill, COLOR, nullptr, dockAtTop());
     } else
         frostedPlate(monitor, PLATE, LAYOUT.rounding, 1.F);
 
