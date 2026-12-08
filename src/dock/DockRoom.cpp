@@ -24,6 +24,9 @@ namespace Hyprdrive::DockRoom {
         bool overlapsX(const CBox& a, const CBox& b) {
             return a.x < b.x + b.w && a.x + a.w > b.x;
         }
+        bool overlapsY(const CBox& a, const CBox& b) {
+            return a.y < b.y + b.h && a.y + a.h > b.y;
+        }
     }
 
     void place(void* target, const Layout::STargetBox& box, uint8_t flags, PlaceFn original) {
@@ -47,9 +50,12 @@ namespace Hyprdrive::DockRoom {
         static auto PGAPSIN = CConfigValue<Config::IComplexConfigValue>("general:gaps_in");
         static auto PBORDER = CConfigValue<Config::INTEGER>("general:border_size");
         const auto* GAPSIN  = sc<Config::CCssGapData*>(PGAPSIN.ptr());
-        const double GAP    = std::max<double>(0.0, (GAPSIN ? GAPSIN->m_bottom + GAPSIN->m_top : 0) + std::max<int64_t>(0, *PBORDER));
-        const bool   TOP   = Dock::dockOnTopEdge();
-        const double LIMIT = TOP ? PILL.y + PILL.h + GAP : PILL.y - GAP;
+        const bool   VERT   = Dock::dockVertical();
+        const double GAP    = std::max<double>(0.0, (GAPSIN ? (VERT ? GAPSIN->m_left + GAPSIN->m_right : GAPSIN->m_bottom + GAPSIN->m_top) : 0) + std::max<int64_t>(0, *PBORDER));
+        const auto   EDGE   = Dock::dockEdge();
+        // TRAILING: the dock is on the top or left, so the window loses its leading side.
+        const bool   TRAILING = EDGE == Dock::EDockEdge::Top || EDGE == Dock::EDockEdge::Left;
+        const double LIMIT    = VERT ? (TRAILING ? PILL.x + PILL.w + GAP : PILL.x - GAP) : (TRAILING ? PILL.y + PILL.h + GAP : PILL.y - GAP);
 
         // Twice: trimming the box can change which gaps Hyprland puts at its
         // bottom (screen edge vs. inner), so the first trim can land a few px
@@ -57,21 +63,21 @@ namespace Hyprdrive::DockRoom {
         Layout::STargetBox trimmed = box;
         for (int pass = 0; pass < 2; ++pass) {
             const CBox GOAL{W->position(Desktop::View::IGeometric::GEOMETRIC_GOAL), W->size(Desktop::View::IGeometric::GEOMETRIC_GOAL)};
-            if (!overlapsX(GOAL, PILL))
+            if (!(VERT ? overlapsY(GOAL, PILL) : overlapsX(GOAL, PILL)))
                 return;
-            const double OVER = TOP ? LIMIT - GOAL.y : GOAL.y + GOAL.h - LIMIT;
+            const double OVER = VERT ? (TRAILING ? LIMIT - GOAL.x : GOAL.x + GOAL.w - LIMIT) : (TRAILING ? LIMIT - GOAL.y : GOAL.y + GOAL.h - LIMIT);
             if (OVER <= 0.5)
                 return;
-            if (trimmed.logicalBox.h - OVER < 80.0) // never crush a window to nothing
+            if ((VERT ? trimmed.logicalBox.w : trimmed.logicalBox.h) - OVER < 80.0) // never crush a window to nothing
                 return;
-            trimmed.logicalBox.h -= OVER;
-            if (TOP)
-                trimmed.logicalBox.y += OVER;
-            if (!trimmed.visualBox.empty()) {
-                trimmed.visualBox.h -= OVER;
-                if (TOP)
-                    trimmed.visualBox.y += OVER;
-            }
+            const auto TRIM = [&](CBox& b) {
+                (VERT ? b.w : b.h) -= OVER;
+                if (TRAILING)
+                    (VERT ? b.x : b.y) += OVER;
+            };
+            TRIM(trimmed.logicalBox);
+            if (!trimmed.visualBox.empty())
+                TRIM(trimmed.visualBox);
             original(target, trimmed, flags);
         }
     }

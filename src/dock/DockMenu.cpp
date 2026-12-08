@@ -920,9 +920,13 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
     if (M.windowScope && M.bottom < 0.0)
         M.bottom = sc<double>(M.anchor.y) - MENU_GAP * SCALE;
     const float  BOTTOM  = M.windowScope ? sc<float>(M.bottom) : sc<float>(layout.pill.y) - MENU_GAP * SCALE;
-    // A top dock's own menu hangs below its pill, as an overlay menu hangs below its anchor.
-    const bool   DOCKBELOW = dockAtTop() && !M.overlay && !M.windowScope && !M.floating;
-    const float  ROOM    = DOCKBELOW ? sc<float>(monitor->m_size.y * SCALE) - sc<float>(layout.pill.y + layout.pill.height) - MENU_GAP * SCALE - sc<float>(EDGEPX) : BOTTOM - sc<float>(EDGEPX);
+    // A top dock's own menu hangs below its pill, as an overlay menu hangs below its anchor;
+    // a left or right dock's stands beside it, centred on the icon.
+    const bool   OWN       = !M.overlay && !M.windowScope && !M.floating;
+    const bool   DOCKBELOW = dockEdge() == EDockEdge::Top && OWN;
+    const bool   DOCKSIDE  = dockVertical() && OWN;
+    const float  ROOM      = DOCKSIDE ? sc<float>(monitor->m_size.y * SCALE) - 2.F * sc<float>(EDGEPX) :
+        DOCKBELOW ? sc<float>(monitor->m_size.y * SCALE) - sc<float>(layout.pill.y + layout.pill.height) - MENU_GAP * SCALE - sc<float>(EDGEPX) : BOTTOM - sc<float>(EDGEPX);
     const float  CHEV    = std::round(MENU_SEP_H * SCALE * 1.6F);
     int          segFirst = -1, segLast = -1;
     for (size_t i = 0; i < M.rows.size(); ++i) {
@@ -989,6 +993,10 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
         plate.y             = std::clamp(plate.y, EDGE, std::max(EDGE, MONH - plate.height - EDGE));
     } else if (DOCKBELOW) {
         plate.y = std::round(layout.pill.y + layout.pill.height + MENU_GAP * SCALE);
+    } else if (DOCKSIDE) {
+        plate.x = std::round(dockEdge() == EDockEdge::Left ? layout.pill.x + layout.pill.width + MENU_GAP * SCALE : layout.pill.x - MENU_GAP * SCALE - plate.width);
+        plate.y = std::round(M.anchor.y + M.anchor.height / 2.0 - plate.height / 2.0);
+        plate.y = std::min(plate.y, std::max(EDGE, monitor->m_size.y * SCALE - plate.height - EDGE));
     } else if (M.floating) {
         plate.y = std::round(M.anchor.y + M.anchor.height + MENU_GAP * SCALE);
         if (plate.y + plate.height > monitor->m_size.y * SCALE - EDGE)
@@ -1012,10 +1020,10 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
     constexpr float MENU_ROWS_IN   = 0.55F; // the rows by this much
     const float  OP   = std::clamp(OPENP, 0.F, 1.F);
     const double S    = MENU_OPEN_FROM + (1.0 - MENU_OPEN_FROM) * OP;
-    const double OX   = std::clamp(sc<double>(CX), plate.x, plate.x + plate.width);
+    const double OX   = DOCKSIDE ? (dockEdge() == EDockEdge::Left ? plate.x : plate.x + plate.width) : std::clamp(sc<double>(CX), plate.x, plate.x + plate.width);
     // The dock's menus grow up out of their icon; an overlay menu out of its
     // anchor the same way -- down from it, or up when it hangs above.
-    const double OY   = (M.overlay && !above) || DOCKBELOW ? plate.y : plate.y + plate.height;
+    const double OY   = DOCKSIDE ? std::clamp(M.anchor.y + M.anchor.height / 2.0, plate.y, plate.y + plate.height) : (M.overlay && !above) || DOCKBELOW ? plate.y : plate.y + plate.height;
     const auto   XF   = [&](CBox b) { return b.empty() ? b : CBox{OX + (b.x - OX) * S, OY + (b.y - OY) * S, b.width * S, b.height * S}; };
     // The frame on whole pixels, edge by edge (user, 2026-11-17: its right
     // border missing while it grew). Hyprland clips a border to the damage

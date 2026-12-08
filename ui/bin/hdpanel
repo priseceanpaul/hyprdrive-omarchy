@@ -226,7 +226,8 @@ KEY_META = [
     _k(PLUGIN + "dock:autohide", "bool", "dock", True),
     _k(PLUGIN + "dock:grow", "bool", "dock", True),
     _k(PLUGIN + "dock:island_style", "bool", "dock", False),
-    _k(PLUGIN + "dock:edge", "str", "dock", "bottom"),  # bottom | top; edited by the Islands map
+    _k(PLUGIN + "dock:edge", "str", "dock", "bottom"),  # top|bottom|left|right; edited by the Islands map
+    _k(PLUGIN + "dock:zone_width", "int", "dock", 600, min=80, max=4000),
     _k(PLUGIN + "dock:position", "float", "dock", 0.5, min=0, max=1),
     _k(PLUGIN + "dock:hide_over_fullscreen", "bool", "dock", False),
     _k(PLUGIN + "dock:hide_over_games", "bool", "dock", True),
@@ -331,7 +332,8 @@ KEY_META = [
     # Island (docs/manual.md#the-hyprdrive-island in the NixOS dots)
     _k(PLUGIN + "island:enabled", "bool", "island", True),
     _k(PLUGIN + "island:delay_ms", "int", "island", 120, min=0, max=1000),
-    _k(PLUGIN + "island:zone_width", "int", "island", 360, min=80, max=1600),
+    _k(PLUGIN + "island:zone_width", "int", "island", 360, min=80, max=4000),
+    _k(PLUGIN + "island:edge", "str", "island", "top"),  # top|bottom|left|right
     _k(PLUGIN + "island:position", "float", "island", 0.5, min=0, max=1),
     _k(PLUGIN + "island:peek", "bool", "island", True),
     _k(PLUGIN + "island:notices", "bool", "island", True),
@@ -348,7 +350,9 @@ KEY_META = [
     # Sides (docs/manual.md#the-hyprdrive-sides in the NixOS dots)
     _k(PLUGIN + "sides:enabled", "bool", "sides", False),
     _k(PLUGIN + "sides:layout", "str", "sides", ""),  # edited per screen by the panel's Screens row
-    _k(PLUGIN + "sides:zone_height", "int", "sides", 360, min=80, max=1600),
+    _k(PLUGIN + "sides:zone_height", "int", "sides", 360, min=80, max=4000),
+    _k(PLUGIN + "sides:edge_left", "str", "sides", "left"),  # top|bottom|left|right
+    _k(PLUGIN + "sides:edge_right", "str", "sides", "right"),
     _k(PLUGIN + "sides:position_left", "float", "sides", 0.5, min=0, max=1),
     _k(PLUGIN + "sides:position_right", "float", "sides", 0.5, min=0, max=1),
     # Custom islands' edge zones, written by `islands-set` from the store's list
@@ -2561,22 +2565,44 @@ def _island_sides_map(layout):
     return out
 
 
+def _dock_monitors(value):
+    """dock:monitor (a connector or desc:...; empty = all) as connector names; unplugged = all."""
+    if not value:
+        return ["*"]
+    try:
+        mons = json.loads(hyprctl("-j", "monitors") or "[]")
+    except ValueError:
+        return ["*"]
+    for m in mons:
+        if value in (m.get("name"), "desc:" + (m.get("description") or "").strip()) and m.get("name"):
+            return [m["name"]]
+    return ["*"]
+
+
 def islands_get_list():
     live = live_keys()
     store = load_store()
     sides = _island_sides_map(_island_key("sides:layout", live, store))
     sides_on = bool(_island_key("sides:enabled", live, store))
-    edge = _island_key("dock:edge", live, store)
+    def edge_of(key, fallback):
+        e = _island_key(key, live, store)
+        return e if e in ISLAND_EDGES else fallback
+
+    side_zone = int(_island_key("sides:zone_height", live, store))
     out = [
-        {"id": "dock", "name": "Dock", "kind": "dock", "edge": "top" if edge == "top" else "bottom",
+        {"id": "dock", "name": "Dock", "kind": "dock", "edge": edge_of("dock:edge", "bottom"),
+         "zone": int(_island_key("dock:zone_width", live, store)),
          "position": _island_pos(_island_key("dock:position", live, store)),
-         "enabled": bool(_island_key("dock:enabled", live, store)), "monitors": ["*"], "items": []},
-        {"id": "island", "name": "Island", "kind": "notch", "edge": "top",
+         "enabled": bool(_island_key("dock:enabled", live, store)),
+         "monitors": _dock_monitors(_island_key("dock:monitor", live, store)), "items": []},
+        {"id": "island", "name": "Island", "kind": "notch", "edge": edge_of("island:edge", "top"),
+         "zone": int(_island_key("island:zone_width", live, store)),
          "position": _island_pos(_island_key("island:position", live, store)),
          "enabled": bool(_island_key("island:enabled", live, store)), "monitors": ["*"], "items": []},
     ]
     for side in ("left", "right"):
-        out.append({"id": "sides-" + side, "name": "Side " + side, "kind": "sides", "edge": side,
+        out.append({"id": "sides-" + side, "name": "Side " + side, "kind": "sides",
+                    "edge": edge_of("sides:edge_" + side, side), "zone": side_zone,
                     "position": _island_pos(_island_key("sides:position_" + side, live, store)),
                     "enabled": sides_on, "monitors": sorted(n for n, v in sides.items() if v in (side, "both")),
                     "items": []})
@@ -2586,6 +2612,7 @@ def islands_get_list():
     for c in customs:
         e = dict(c)
         e["kind"] = "custom"
+        e["zone"] = int(e.get("width", 160))
         out.append(e)
     return out
 
@@ -2659,7 +2686,7 @@ def cmd_islands_set(args):
             if not ISLAND_ID_RE.match(iid) or iid in ISLAND_BUILTIN_IDS:
                 raise SystemExit("hdpanel: islands: bad id %r" % iid)
             try:
-                width = int(float(e.get("width", 160)))
+                width = int(float(e.get("zone", e.get("width", 160))))
             except (TypeError, ValueError):
                 raise SystemExit("hdpanel: islands: width must be a number")
             items = e.get("items") or []
@@ -2671,18 +2698,30 @@ def cmd_islands_set(args):
         else:
             if iid not in ISLAND_BUILTIN_IDS:
                 raise SystemExit("hdpanel: islands: bad built-in id %r" % iid)
-            want = {"dock": ("dock", ("top", "bottom")), "island": ("notch", ("top",)),
-                    "sides-left": ("sides", ("left",)), "sides-right": ("sides", ("right",))}[iid]
-            if kind != want[0] or edge not in want[1]:
-                raise SystemExit("hdpanel: islands: %s cannot be a %s on the %s edge" % (iid, kind, edge))
-            built[iid] = dict(e, position=pos, enabled=enabled)
+            want = {"dock": "dock", "island": "notch", "sides-left": "sides", "sides-right": "sides"}[iid]
+            if kind != want:
+                raise SystemExit("hdpanel: islands: %s must be kind %s, not %s" % (iid, want, kind))
+            zone = e.get("zone")
+            if zone is not None:
+                try:
+                    zone = min(4000, max(40, int(float(zone))))
+                except (TypeError, ValueError):
+                    raise SystemExit("hdpanel: islands: zone must be a number")
+            built[iid] = dict(e, position=pos, enabled=enabled, zone=zone)
     missing = [i for i in ISLAND_BUILTIN_IDS if i not in built]
     if missing:
         raise SystemExit("hdpanel: islands: built-in islands cannot be deleted (missing %s)" % ", ".join(missing))
     zones = ";".join("%s:%s:%g:%d:%s" % (c["id"], c["edge"], c["position"], c["width"], "|".join(c["monitors"]))
                      for c in customs if c["enabled"])
+    # The two sides share sides:zone_height: the one that differs from the store wins, else the first.
+    cur_zone = int(_island_key("sides:zone_height", live_keys(), load_store()))
+    lz, rz = built["sides-left"]["zone"], built["sides-right"]["zone"]
+    side_zone = lz if lz is not None and (lz != cur_zone or rz in (None, cur_zone, lz)) else rz
     pairs = [
         (PLUGIN + "dock:edge", built["dock"]["edge"]),
+        (PLUGIN + "island:edge", built["island"]["edge"]),
+        (PLUGIN + "sides:edge_left", built["sides-left"]["edge"]),
+        (PLUGIN + "sides:edge_right", built["sides-right"]["edge"]),
         (PLUGIN + "dock:position", built["dock"]["position"]),
         (PLUGIN + "dock:enabled", built["dock"]["enabled"]),
         (PLUGIN + "island:position", built["island"]["position"]),
@@ -2692,6 +2731,10 @@ def cmd_islands_set(args):
         (PLUGIN + "sides:enabled", built["sides-left"]["enabled"] or built["sides-right"]["enabled"]),
         (PLUGIN + "islands:zones", zones),
     ]
+    for key, z in (("dock:zone_width", built["dock"]["zone"]), ("island:zone_width", built["island"]["zone"]),
+                   ("sides:zone_height", side_zone)):
+        if z is not None:
+            pairs.append((PLUGIN + key, max(80, z)))
     # sides: monitors per side -> sides:layout; "*" means every screen now connected.
     names = [m["name"] for m in monitor_list()]
     side_of = {}
@@ -2739,7 +2782,7 @@ Islands are shapes on a screen's border that open when the pointer rests there. 
 The ONLY way to change islands is this command (use this exact path):
   %(hd)s islands-get                 prints the whole list as JSON
   %(hd)s islands-set '<json list>'   writes the whole list back (read it, change it, write it all)
-Never edit panel.json, hypr fragments or any other file by hand to do this. Built-in islands (kinds dock, notch, sides) can only be moved (position, and edge for the dock: top or bottom) or disabled, never deleted. Keep custom entries' fields: id, name, edge, position, width, monitors, enabled, items; set kind to "custom".
+Never edit panel.json, hypr fragments or any other file by hand to do this. Every island, built in or custom, can sit on any edge (top|bottom|left|right); each has a "zone" (px along the edge, its trigger band; built-ins 80..4000, customs 40..4000; the two side islands share one zone). Built-in islands (kinds dock, notch, sides) can only be moved (edge, position), resized (zone) or disabled, never deleted. Keep custom entries' fields: id, name, edge, position, width (same number as zone), monitors, enabled, items; set kind to "custom".
 
 Item types:
   {"type":"action","action":"lock|suspend|reboot|shutdown|logout"}

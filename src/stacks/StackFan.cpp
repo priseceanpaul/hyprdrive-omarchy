@@ -334,8 +334,21 @@ namespace StacksDetail {
     // does for the context plate.
     void layoutFan(SPopup& p, PHLMONITOR monitor, const CBox& pill, float progress) {
         const float SCALE = std::max(monitor->m_scale, 0.01F);
-        const float CX    = sc<float>(p.anchor.x) + sc<float>(p.anchor.width) / 2.F;
-        const float BASE  = sc<float>(pill.y) - FAN_GAP * SCALE;
+        // The fan opens away from the dock's edge: up from a bottom dock, down from a top one, and
+        // beside a side dock with its icon column clear of the pill.
+        const auto  EDGE  = Dock::dockEdge();
+        const float DIR   = fanDirFor(p.anchor, monitor);
+        float       CX    = sc<float>(p.anchor.x) + sc<float>(p.anchor.width) / 2.F;
+        float       BASE  = EDGE == Dock::EDockEdge::Top ? sc<float>(pill.y + pill.height) + FAN_GAP * SCALE : sc<float>(pill.y) - FAN_GAP * SCALE;
+        if (Dock::dockVertical()) {
+            const float CY = sc<float>(p.anchor.y) + sc<float>(p.anchor.height) / 2.F;
+            BASE           = DIR < 0.F ? CY + FAN_ROW_H * SCALE / 2.F : CY - FAN_ROW_H * SCALE / 2.F;
+            if (EDGE == Dock::EDockEdge::Left)
+                CX = sc<float>(pill.x + pill.width) + FAN_GAP * SCALE + (FAN_ICON * SCALE / 2.F + 8.F * SCALE + p.maxLabelW + 20.F * SCALE) * HOVER_SCALE;
+            else
+                CX = sc<float>(pill.x) - FAN_GAP * SCALE - FAN_ICON * SCALE / 2.F - FAN_PAD_X * SCALE - FAN_SHIFT_K * std::pow(sc<float>(std::max<size_t>(p.slots, 1)), FAN_SHIFT_P) * SCALE;
+        }
+        p.fanCx = CX, p.fanBase = BASE, p.fanDir = DIR;
 
         // One row per item in view. An empty folder -- or one whose first
         // listing has not landed, or a filter nothing matches -- still shows ONE
@@ -386,7 +399,7 @@ namespace StacksDetail {
             const float E  = EZ.pos;
 
             const float ROWH  = FAN_ROW_H * SCALE;
-            const float RESTY = BASE - FAN_STEP * SCALE * (G + 1.F);
+            const float RESTY = fanRowTop(BASE, DIR, G, SCALE);
 
             std::string LABEL, ICON;
             if (MORE) {
@@ -576,11 +589,30 @@ namespace StacksDetail {
     }
 
 
+    // Which way the fan's rows run: -1 climbs (a bottom dock), 1 hangs down (a top dock). A side
+    // dock's fan runs towards the half of the screen with more room.
+    float fanDirFor(const CBox& anchor, PHLMONITOR monitor) {
+        switch (Dock::dockEdge()) {
+            case Dock::EDockEdge::Top: return 1.F;
+            case Dock::EDockEdge::Left:
+            case Dock::EDockEdge::Right: return sc<float>(anchor.y + anchor.height / 2.0) < sc<float>(monitor->m_size.y * std::max(monitor->m_scale, 0.01F)) / 2.F ? 1.F : -1.F;
+            default: return -1.F;
+        }
+    }
+
     // THE FIT (dock stacks A: "no fixed cap"). The fan is shown while every row
     // stays one step below the top bar; otherwise the pane. A stack set to
     // Always Grid always takes the pane.
     StackModel::SFanFit fanFit(const SPopup& p, PHLMONITOR monitor) {
         const float S = std::max(monitor->m_scale, 0.01F);
+        // A fan that hangs down is measured from the cell's bottom to the monitor's: the same sum, mirrored.
+        if (fanDirFor(p.anchor, monitor) > 0.F)
+            return StackModel::SFanFit{
+                .pillTopL  = sc<float>(monitor->m_size.y) - sc<float>(p.anchor.y + p.anchor.height) / S,
+                .topLimitL = 0.F,
+                .stepL     = FAN_STEP,
+                .gapL      = FAN_GAP,
+            };
         return StackModel::SFanFit{
             .pillTopL  = sc<float>(p.anchor.y) / S,
             .topLimitL = OvInternal::overviewTopChromeBottomL(monitor) - sc<float>(monitor->m_position.y),

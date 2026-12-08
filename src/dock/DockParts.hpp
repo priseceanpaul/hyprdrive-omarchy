@@ -351,6 +351,7 @@ constexpr const char* KEY_AUTOHIDE_MS  = "plugin:hyprdrive:dock:autohide_ms";
 // The island's grow (NixOS dots, docs/manual.md#the-dock-grows-like-the-island).
 constexpr const char* KEY_EDGE         = "plugin:hyprdrive:dock:edge";
 constexpr const char* KEY_POSITION     = "plugin:hyprdrive:dock:position";
+constexpr const char* KEY_ZONE_WIDTH   = "plugin:hyprdrive:dock:zone_width";
 constexpr const char* KEY_GROW         = "plugin:hyprdrive:dock:grow";
 constexpr const char* KEY_GROW_SPEED   = "plugin:hyprdrive:island:speed";
 constexpr const char* KEY_ISLAND_STYLE = "plugin:hyprdrive:dock:island_style";
@@ -944,11 +945,11 @@ extern void queueDockFrost(PHLMONITOR monitor, const CBox& box, int rounding, fl
                           int sizeKey, int passesKey);
 // The dock on the bottom edge like the island on the top one. docs/manual.md#the-dock-grows-like-the-island
 extern bool islandStyle();
-// dock:edge / dock:position: which edge the pill sits on, and where along it.
-extern bool  dockAtTop();
+// dock:edge (dockEdge(), Dock.hpp) / dock:position / dock:zone_width: which edge the pill sits on, where along it, and how far its reveal reaches.
 extern float dockPosition();
 extern CBox  withEdgeMargin(PHLMONITOR monitor, CBox box);
 extern bool  atDockEdge(const CBox& box, const Vector2D& p, double band);
+extern bool  inDockZone(PHLMONITOR monitor, const Vector2D& p);
 
 std::vector<PHLWINDOW> itemWindows(const SItem& item);
 

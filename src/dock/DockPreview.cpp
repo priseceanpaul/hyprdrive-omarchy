@@ -412,9 +412,18 @@ CBox panelTarget(PHLMONITOR monitor, const SLayout& layout, const std::vector<PH
     const float MAXX   = sc<float>(monitor->m_size.x) * SCALE - WIDTH - MARGIN;
     const float X      = std::clamp(CX - WIDTH / 2.F, MARGIN, std::max(MARGIN, MAXX));
 
-    // A top dock's panel hangs below its pill.
-    const float Y = dockAtTop() ? sc<float>(layout.pill.y + layout.pill.height) + PANEL_GAP * SCALE : sc<float>(layout.pill.y) - PANEL_GAP * SCALE - HEIGHT;
-    return CBox{std::round(X), std::round(Y), WIDTH, HEIGHT};
+    // The panel opens away from the dock's edge: below a top dock, beside a left or right one.
+    const float MAXY = sc<float>(monitor->m_size.y) * SCALE - HEIGHT - MARGIN;
+    switch (dockEdge()) {
+        case EDockEdge::Top: return CBox{std::round(X), std::round(sc<float>(layout.pill.y + layout.pill.height) + PANEL_GAP * SCALE), WIDTH, HEIGHT};
+        case EDockEdge::Left:
+        case EDockEdge::Right: {
+            const float SX = dockEdge() == EDockEdge::Left ? sc<float>(layout.pill.x + layout.pill.width) + PANEL_GAP * SCALE : sc<float>(layout.pill.x) - PANEL_GAP * SCALE - WIDTH;
+            const float SY = std::clamp(sc<float>(anchor.y) + sc<float>(anchor.height) / 2.F - HEIGHT / 2.F, MARGIN, std::max(MARGIN, MAXY));
+            return CBox{std::round(SX), std::round(SY), WIDTH, HEIGHT};
+        }
+        default: return CBox{std::round(X), std::round(sc<float>(layout.pill.y) - PANEL_GAP * SCALE - HEIGHT), WIDTH, HEIGHT};
+    }
 }
 
 // A quarter of Hyprland's corner: |x|^p + |y|^p = r^p about (cx, cy), the
@@ -575,10 +584,58 @@ static void organicPlate(PHLMONITOR monitor, const std::vector<SPanelBand>& band
     g_pHyprRenderer->addPassElement(makeUnique<CTexPassElement>(d));
 }
 
+// Trims a panel box so it stays on its side of the pill, away from the dock's edge.
+static void clearOfPill(CBox& box, const CBox& pill) {
+    switch (dockEdge()) {
+        case EDockEdge::Top:
+            if (const double LIMIT = pill.y + pill.height; box.y < LIMIT)
+                box.height = std::max(0.0, box.y + box.height - LIMIT), box.y = LIMIT;
+            break;
+        case EDockEdge::Left:
+            if (const double LIMIT = pill.x + pill.width; box.x < LIMIT)
+                box.width = std::max(0.0, box.x + box.width - LIMIT), box.x = LIMIT;
+            break;
+        case EDockEdge::Right:
+            if (const double LIMIT = pill.x; box.x + box.width > LIMIT)
+                box.width = std::max(0.0, LIMIT - box.x);
+            break;
+        default:
+            if (const double LIMIT = pill.y; box.y + box.height > LIMIT)
+                box.height = std::max(0.0, LIMIT - box.y);
+            break;
+    }
+}
+
+// The reverse: stretches a panel box through the gap until it touches the pill.
+static void reachPill(CBox& box, const CBox& pill) {
+    switch (dockEdge()) {
+        case EDockEdge::Top:
+            if (const double LIMIT = pill.y + pill.height; box.y > LIMIT)
+                box.height += box.y - LIMIT, box.y = LIMIT;
+            break;
+        case EDockEdge::Left:
+            if (const double LIMIT = pill.x + pill.width; box.x > LIMIT)
+                box.width += box.x - LIMIT, box.x = LIMIT;
+            break;
+        case EDockEdge::Right:
+            if (const double LIMIT = pill.x; box.x + box.width < LIMIT)
+                box.width = LIMIT - box.x;
+            break;
+        default:
+            if (const double LIMIT = pill.y; box.y + box.height < LIMIT)
+                box.height = LIMIT - box.y;
+            break;
+    }
+}
+
 CBox panelRiseOrigin(const SLayout& layout, const CBox& anchor) {
     CBox origin = anchor;
-    origin.height = 1;
-    origin.y      = dockAtTop() ? sc<float>(layout.pill.y + layout.pill.height) : sc<float>(layout.pill.y) - 1;
+    switch (dockEdge()) {
+        case EDockEdge::Top: origin.height = 1, origin.y = sc<float>(layout.pill.y + layout.pill.height); break;
+        case EDockEdge::Left: origin.width = 1, origin.x = sc<float>(layout.pill.x + layout.pill.width); break;
+        case EDockEdge::Right: origin.width = 1, origin.x = sc<float>(layout.pill.x) - 1; break;
+        default: origin.height = 1, origin.y = sc<float>(layout.pill.y) - 1; break;
+    }
     origin.round();
     return origin;
 }
@@ -722,13 +779,7 @@ void renderHoverPreview(PHLMONITOR monitor, const SLayout& layout, const CBox& a
     const float SCALE = std::max(monitor->m_scale, 0.01F);
     // Never let the growing plate (or its live window thumbnails) eat the pill.
     // The rise origin sits on the dock's top edge; this is the belt.
-    if (dockAtTop()) {
-        if (const double LIMIT = layout.pill.y + layout.pill.height; DRAWN.y < LIMIT) {
-            DRAWN.height = std::max(0.0, DRAWN.y + DRAWN.height - LIMIT);
-            DRAWN.y      = LIMIT;
-        }
-    } else if (const double LIMIT = layout.pill.y; DRAWN.y + DRAWN.height > LIMIT)
-        DRAWN.height = std::max(0.0, LIMIT - DRAWN.y);
+    clearOfPill(DRAWN, layout.pill);
     DRAWN.round();
 
     if (DRAWN.width < 2.0 || DRAWN.height < 2.0) {
@@ -862,13 +913,7 @@ void renderHoverPreview(PHLMONITOR monitor, const SLayout& layout, const CBox& a
     // is never a frame of "left the dock". Cells and frost stay on DRAWN.
     g_hover.drawn = DRAWN;
     if (!g_hover.panel->out) {
-        if (dockAtTop()) {
-            if (const double LIMIT = layout.pill.y + layout.pill.height; g_hover.drawn.y > LIMIT) {
-                g_hover.drawn.height += g_hover.drawn.y - LIMIT;
-                g_hover.drawn.y = LIMIT;
-            }
-        } else if (const double LIMIT = layout.pill.y; g_hover.drawn.y + g_hover.drawn.height < LIMIT)
-            g_hover.drawn.height = LIMIT - g_hover.drawn.y;
+        reachPill(g_hover.drawn, layout.pill);
     }
     g_hover.cells.clear();
     g_hover.cells.reserve(windows.size());
@@ -1111,8 +1156,8 @@ std::optional<CBox> dockDamageRegion(PHLMONITOR monitor, const SLayout& layout) 
     // slid box is lower (or gone entirely) and the pixels being cleared are the
     // ones it used to occupy, up at the resting height.
     const auto& BASE = baseLayout(monitor);
-    if (BASE.pill.empty() || dockAtTop())
-        return std::nullopt; // nothing to reason about (or a top dock, which this bottom-up reach does not model): the caller gets the lot
+    if (BASE.pill.empty() || dockEdge() != EDockEdge::Bottom)
+        return std::nullopt; // nothing to reason about (or a dock off the bottom edge, which this bottom-up reach does not model): the caller gets the lot
 
     double top = std::min(sc<double>(BASE.pill.y), layout.pill.empty() ? sc<double>(BASE.pill.y) : sc<double>(layout.pill.y));
 

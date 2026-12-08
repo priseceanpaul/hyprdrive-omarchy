@@ -481,8 +481,31 @@ std::string menuTraceReport(bool clear);
 // its RESTING box (no hover magnification), and empty whenever they should not
 // (autohide on, dock off, dock:windows_make_room off).
 CBox roomPillGlobal(PHLMONITOR monitor);
-// dock:edge is top: tiled windows make room below the pill, and the dock band is the top.
-bool dockOnTopEdge();
+// dock:edge: the screen edge the pill stands on, and a unit step from it into the screen.
+enum class EDockEdge { Bottom, Top, Left, Right };
+EDockEdge dockEdge();
+inline bool dockVertical() {
+    const auto E = dockEdge();
+    return E == EDockEdge::Left || E == EDockEdge::Right;
+}
+// A point or box measured along the dock's row: x on a horizontal dock, y on a vertical one.
+inline double dockAlong(const Vector2D& p) {
+    return dockVertical() ? p.y : p.x;
+}
+inline double dockAlongLo(const CBox& b) {
+    return dockVertical() ? b.y : b.x;
+}
+inline double dockAlongLen(const CBox& b) {
+    return dockVertical() ? b.height : b.width;
+}
+inline Vector2D dockInward() {
+    switch (dockEdge()) {
+        case EDockEdge::Top: return {0.0, 1.0};
+        case EDockEdge::Left: return {1.0, 0.0};
+        case EDockEdge::Right: return {-1.0, 0.0};
+        default: return {0.0, -1.0};
+    }
+}
 void restoreWithFlight(PHLMONITOR monitor, PHLWINDOW window);
 
 // P0's settleFlights lived here. It is Flight::abortAll(reason) now --

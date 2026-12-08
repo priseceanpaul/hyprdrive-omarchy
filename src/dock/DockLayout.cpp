@@ -48,27 +48,53 @@ float edgeMargin() {
     return islandStyle() ? 0.F : EDGE_MARGIN;
 }
 
-// dock:edge top puts the pill on the top edge; anything but "top" is the bottom.
-bool dockAtTop() {
-    return Config::getValue<std::string>(KEY_EDGE) == "top";
-}
-
 float dockPosition() {
     return std::clamp(Config::getValue<float>(KEY_POSITION), 0.F, 1.F);
+}
+
+// The pill's extent across its edge: its height on a horizontal dock, its width on a vertical one.
+static double thickness(const CBox& pill) {
+    return dockVertical() ? pill.width : pill.height;
+}
+
+// Moves a box along the slide axis (y for a top or bottom dock, x for a left or right one).
+static void slideBy(CBox& box, double d) {
+    (dockVertical() ? box.x : box.y) += d;
 }
 
 // The pill's reach, grown by the margin on its edge side (it still counts as on the pill).
 CBox withEdgeMargin(PHLMONITOR monitor, CBox box) {
     const double M = edgeMargin() * monitor->m_scale;
-    if (dockAtTop())
-        box.y -= M;
-    box.height += M;
+    switch (dockEdge()) {
+        case EDockEdge::Top: box.y -= M; box.height += M; break;
+        case EDockEdge::Left: box.x -= M; box.width += M; break;
+        case EDockEdge::Right: box.width += M; break;
+        default: box.height += M; break;
+    }
     return box;
 }
 
 // The pointer is on the dock's edge of `box`, within `band` px of it.
 bool atDockEdge(const CBox& box, const Vector2D& p, double band) {
-    return box.containsPoint(p) && (dockAtTop() ? p.y <= box.y + band : p.y >= box.y + box.h - band);
+    if (!box.containsPoint(p))
+        return false;
+    switch (dockEdge()) {
+        case EDockEdge::Top: return p.y <= box.y + band;
+        case EDockEdge::Left: return p.x <= box.x + band;
+        case EDockEdge::Right: return p.x >= box.x + box.w - band;
+        default: return p.y >= box.y + box.h - band;
+    }
+}
+
+// dock:zone_width: the pointer is within that band along the edge, centred on the pill.
+bool inDockZone(PHLMONITOR monitor, const Vector2D& p) {
+    const bool   V      = dockVertical();
+    const double SCALE  = std::max<double>(monitor->m_scale, 0.01);
+    double       centre = dockPosition() * (V ? monitor->m_size.y : monitor->m_size.x);
+    if (const auto& PILL = baseLayout(monitor).pill; !PILL.empty())
+        centre = (V ? PILL.y + PILL.h / 2.0 : PILL.x + PILL.w / 2.0) / SCALE;
+    const double ALONG = V ? p.y - monitor->m_position.y : p.x - monitor->m_position.x;
+    return std::abs(ALONG - centre) <= std::clamp(Config::getValue<int>(KEY_ZONE_WIDTH), 80, 4000) / 2.0;
 }
 
 // The island's spring, critically damped, from rest: its omega, and how long it
@@ -96,7 +122,8 @@ float hiddenFraction(PHLMONITOR monitor) {
 
     // The on-screen keyboard takes the pill's place: it slides away by the
     // keyboard's own reveal, and back as that leaves. NixOs-dots docs/manual.md#the-keyboard-in-hyprdrives-search
-    const float KEYBOARD = Hyprdrive::Keyboard::reveal(monitor);
+    // Only a bottom dock gives way to it; on any other edge it is out of the dock's way.
+    const float KEYBOARD = dockEdge() == EDockEdge::Bottom ? Hyprdrive::Keyboard::reveal(monitor) : 0.F;
 
     // Overview owns the slide while it exists: the 3-finger swipe warps
     // openProgress every update, so the pill tracks the fingers the same way
@@ -119,28 +146,33 @@ double slideOffsetPx(PHLMONITOR monitor, double pillHeight) {
     if (!monitor)
         return 0.0;
 
-    return (dockAtTop() ? -1.0 : 1.0) * std::round((pillHeight + edgeMargin() * monitor->m_scale) * hiddenFraction(monitor));
+    const auto E = dockEdge();
+    return (E == EDockEdge::Top || E == EDockEdge::Left ? -1.0 : 1.0) * std::round((pillHeight + edgeMargin() * monitor->m_scale) * hiddenFraction(monitor));
 }
 
-// Grown rather than slid: out of the bottom edge, from a third of its width and
-// no height, as the island drops from the top. Icons scale about the pill's centre.
+// Grown rather than slid: out of its edge, from a third of its length and no
+// thickness, as the island drops from the top. Icons scale about the pill's centre.
 void growLayout(PHLMONITOR monitor, SLayout& out, float hidden) {
-    const CBox   REST = out.pill;
-    const double P    = std::clamp(1.0 - hidden, 0.0, 1.0);
-    const bool   TOP  = dockAtTop();
-    const double EDGE = TOP ? REST.y - edgeMargin() * monitor->m_scale : REST.y + REST.h + edgeMargin() * monitor->m_scale;
-    // Never under 2 px: Hyprland's renderBorder takes a 0-high box down with the session.
-    const double W = REST.w * (0.3 + 0.7 * P), H = std::max(2.0, REST.h * P);
-    // The far side of the grown pill from the edge: its bottom, or its top when the dock is on the top edge.
-    const double BOTTOM = TOP ? EDGE + (REST.y - EDGE) * P + H : EDGE + (REST.y + REST.h - EDGE) * P;
-    const Vector2D FROM = REST.middle(), TO{REST.x + REST.w / 2.0, BOTTOM - H / 2.0};
+    const CBox   REST   = out.pill;
+    const double P      = std::clamp(1.0 - hidden, 0.0, 1.0);
+    const bool   V      = dockVertical();
+    const auto   E      = dockEdge();
+    const bool   LOW    = E == EDockEdge::Top || E == EDockEdge::Left; // the edge is at the low coordinate
+    const double LO     = V ? REST.x : REST.y, THICK = V ? REST.w : REST.h, ALONG = V ? REST.h : REST.w;
+    const double EDGE   = LOW ? LO - edgeMargin() * monitor->m_scale : LO + THICK + edgeMargin() * monitor->m_scale;
+    // Never under 2 px: Hyprland's renderBorder takes a 0-thick box down with the session.
+    const double L = ALONG * (0.3 + 0.7 * P), T = std::max(2.0, THICK * P);
+    // The pill's face on the edge side: it moves out from the edge as the pill grows.
+    const double FACE   = EDGE + ((LOW ? LO : LO + THICK) - EDGE) * P;
+    const double CENTRE = LOW ? FACE + T / 2.0 : FACE - T / 2.0;
+    const Vector2D FROM = REST.middle(), TO = V ? Vector2D{CENTRE, REST.y + REST.h / 2.0} : Vector2D{REST.x + REST.w / 2.0, CENTRE};
     const auto     MOVE = [&](CBox& b) {
         if (b.empty())
             return;
         b = CBox{TO.x + (b.x - FROM.x) * P, TO.y + (b.y - FROM.y) * P, std::max(2.0, b.w * P), std::max(2.0, b.h * P)};
     };
-    out.pill     = CBox{TO.x - W / 2.0, BOTTOM - H, W, H};
-    out.rounding = std::min<int>(out.rounding, sc<int>(H / 2.0));
+    out.pill     = V ? CBox{CENTRE - T / 2.0, TO.y - L / 2.0, T, L} : CBox{TO.x - L / 2.0, CENTRE - T / 2.0, L, T};
+    out.rounding = std::min<int>(out.rounding, sc<int>(T / 2.0));
     for (auto& item : out.items)
         MOVE(item.iconBox);
     MOVE(out.showApps);
@@ -158,7 +190,7 @@ CBox slidPill(PHLMONITOR monitor) {
         growLayout(monitor, l, F);
         return l.pill;
     }
-    pill.y += slideOffsetPx(monitor, pill.height);
+    slideBy(pill, slideOffsetPx(monitor, thickness(pill)));
     return pill;
 }
 
@@ -353,21 +385,26 @@ SLayout buildBaseLayout(PHLMONITOR monitor) {
     const float SCALE    = std::max(monitor->m_scale, 0.01F);
     const float ICONMAX  = sc<float>(std::clamp(Config::getValue<int>(KEY_ICON_SIZE), 8, 512));
     const float FRACTION = std::clamp(Config::getValue<float>(KEY_FRACTION), 0.05F, 1.F);
-    const auto  M        = metrics(items.size() + (SHOWAPPS ? 1 : 0), SLOTS, ICONMAX, FRACTION * sc<float>(monitor->m_size.x));
+    const auto  M        = metrics(items.size() + (SHOWAPPS ? 1 : 0), SLOTS, ICONMAX, FRACTION * sc<float>(dockVertical() ? monitor->m_size.y : monitor->m_size.x));
 
     // `extend-height` false and `always-center-icons` false: a floating pill
     // sized to its contents, centred on the monitor, clear of the bottom edge.
-    const float XL = std::clamp(dockPosition() * sc<float>(monitor->m_size.x) - M.width / 2.F, 0.F, std::max(0.F, sc<float>(monitor->m_size.x) - M.width));
-    const float YL = dockAtTop() ? edgeMargin() : sc<float>(monitor->m_size.y) - edgeMargin() - M.height;
+    // AL runs along the edge and TL across it; a vertical dock swaps them onto y and x.
+    const bool  V  = dockVertical();
+    const auto  E  = dockEdge();
+    const float LEN = sc<float>(V ? monitor->m_size.y : monitor->m_size.x), OTHER = sc<float>(V ? monitor->m_size.x : monitor->m_size.y);
+    const float AL = std::clamp(dockPosition() * LEN - M.width / 2.F, 0.F, std::max(0.F, LEN - M.width));
+    const float TL = E == EDockEdge::Top || E == EDockEdge::Left ? edgeMargin() : OTHER - edgeMargin() - M.height;
+    const auto  AT = [&](float along, float across, float w, float h) { return V ? CBox{across * SCALE, along * SCALE, h * SCALE, w * SCALE} : CBox{along * SCALE, across * SCALE, w * SCALE, h * SCALE}; };
 
-    out.pill = CBox{XL * SCALE, YL * SCALE, M.width * SCALE, M.height * SCALE};
+    out.pill = AT(AL, TL, M.width, M.height);
     out.pill.round();
     out.rounding = std::max(0, sc<int>(std::round(sc<float>(islandStyle() ? 22 : Hyprdrive::Config::dockCornerRadius()) * SCALE)));
 
-    float cursor = XL + CONTAINER_PAD_X + ITEM_MARGIN_X;
+    float cursor = AL + CONTAINER_PAD_X + ITEM_MARGIN_X;
     out.items = std::move(items);
     for (auto& item : out.items) {
-        item.iconBox = CBox{cursor * SCALE, (YL + ITEM_PAD_TOP) * SCALE, M.icon * SCALE, M.icon * SCALE};
+        item.iconBox = AT(cursor, TL + ITEM_PAD_TOP, M.icon, M.icon);
         item.iconBox.round();
 
         cursor += M.icon + 2.F * ITEM_MARGIN_X;
@@ -382,9 +419,9 @@ SLayout buildBaseLayout(PHLMONITOR monitor) {
     // reference's, and one without the other would be half a setting.
     if (SHOWAPPS) {
         const bool  FIRST = Config::getValue<bool>(KEY_SHOW_APPS_TOP) || !Config::getValue<bool>(KEY_SHOW_APPS_EDGE);
-        const float X     = FIRST ? XL + CONTAINER_PAD_X + ITEM_MARGIN_X : cursor;
+        const float X     = FIRST ? AL + CONTAINER_PAD_X + ITEM_MARGIN_X : cursor;
 
-        out.showApps = CBox{X * SCALE, (YL + ITEM_PAD_TOP) * SCALE, M.icon * SCALE, M.icon * SCALE};
+        out.showApps = AT(X, TL + ITEM_PAD_TOP, M.icon, M.icon);
         out.showApps.round();
 
         // Laid out first: everything else slides one slot right, rather than
@@ -392,7 +429,7 @@ SLayout buildBaseLayout(PHLMONITOR monitor) {
         if (FIRST) {
             const double SHIFT = (M.icon + 2.F * ITEM_MARGIN_X) * SCALE;
             for (auto& item : out.items)
-                item.iconBox.x += SHIFT;
+                (V ? item.iconBox.y : item.iconBox.x) += SHIFT;
         }
     }
 
@@ -427,7 +464,7 @@ const SLayout& baseLayout(PHLMONITOR monitor) {
         (Config::getValue<bool>(KEY_SHOW_APPS) ? 2U : 0U) |                   //
         (Config::getValue<bool>(KEY_SHOW_APPS_TOP) ? 4U : 0U) |               //
         (Config::getValue<bool>(KEY_SHOW_APPS_EDGE) ? 8U : 0U) |              //
-        (islandStyle() ? 16U : 0U) | (dockAtTop() ? 32U : 0U);
+        (islandStyle() ? 16U : 0U) | (sc<uint32_t>(dockEdge()) << 5);
 
     // std::unordered_map, so the reference this hands back survives a later
     // call for a DIFFERENT monitor inserting its own row.
@@ -514,7 +551,9 @@ void updateAutohide(PHLMONITOR monitor, const STally& tally) {
     const auto POINT = g_pInputManager->getMouseCoordsInternal();
     // A game that locked the pointer is aiming, not reaching for the dock.
     // NixOs-dots docs/manual.md#dock-under-a-locked-pointer
-    const bool ATEDGE = !g_pInputManager->isLocked() && atDockEdge(BOX, POINT, REVEAL_BAND);
+    // Out, the edge counts anywhere along it; hidden, only inside dock:zone_width.
+    const bool ONEDGE = !g_pInputManager->isLocked() && atDockEdge(BOX, POINT, REVEAL_BAND);
+    const bool ATEDGE = ONEDGE && (R.shown || inDockZone(monitor, POINT));
 
     if (R.shown) {
         // Up already: it stays up while the pointer is on it, or while its
@@ -638,6 +677,10 @@ void updateAutohide(PHLMONITOR monitor, const STally& tally) {
 }
 }
 
+EDockEdge dockEdge() {
+    const auto E = Config::getValue<std::string>(KEY_EDGE);
+    return E == "top" ? EDockEdge::Top : E == "left" ? EDockEdge::Left : E == "right" ? EDockEdge::Right : EDockEdge::Bottom;
+}
 
 // dock:monitor names the one output that gets the dock: a connector name, or
 // `desc:` + a prefix of the description, which survives a USB-C dock handing
@@ -686,12 +729,12 @@ SLayout layout(PHLMONITOR monitor) {
         return out;
     }
 
-    const double DY = slideOffsetPx(monitor, out.pill.height);
-    out.pill.y += DY;
+    const double DY = slideOffsetPx(monitor, thickness(out.pill));
+    slideBy(out.pill, DY);
     for (auto& item : out.items)
-        item.iconBox.y += DY;
+        slideBy(item.iconBox, DY);
     if (!out.showApps.empty())
-        out.showApps.y += DY;
+        slideBy(out.showApps, DY);
 
     return out;
 }

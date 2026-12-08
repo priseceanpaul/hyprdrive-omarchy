@@ -36,11 +36,20 @@ namespace Hyprdrive::Stacks::Pane {
         (void)leaving;
         // The stacks keep their own motion: not the animation:curve preset.
         const float E     = Motion::houseFixed(true, progress);
-        const float CX    = sc<float>(anchor.x) + sc<float>(anchor.width) / 2.F;
-        const float RESTY = sc<float>(pill.y) - GAP * S - H;
-        CBox        plate{sc<float>(anchor.x) + (CX - W / 2.F - sc<float>(anchor.x)) * E, sc<float>(anchor.y) + (RESTY - sc<float>(anchor.y)) * E,
+        // Where it comes to rest: clear of the dock's pill, on the side away from its edge.
+        const float CX = sc<float>(anchor.x) + sc<float>(anchor.width) / 2.F, CY = sc<float>(anchor.y) + sc<float>(anchor.height) / 2.F;
+        float       RESTX = CX - W / 2.F, RESTY = sc<float>(pill.y) - GAP * S - H;
+        switch (Dock::dockEdge()) {
+            case Dock::EDockEdge::Top: RESTY = sc<float>(pill.y + pill.height) + GAP * S; break;
+            case Dock::EDockEdge::Left: RESTX = sc<float>(pill.x + pill.width) + GAP * S, RESTY = CY - H / 2.F; break;
+            case Dock::EDockEdge::Right: RESTX = sc<float>(pill.x) - GAP * S - W, RESTY = CY - H / 2.F; break;
+            default: break;
+        }
+        CBox        plate{sc<float>(anchor.x) + (RESTX - sc<float>(anchor.x)) * E, sc<float>(anchor.y) + (RESTY - sc<float>(anchor.y)) * E,
                    sc<float>(anchor.width) + (W - sc<float>(anchor.width)) * E, sc<float>(anchor.height) + (H - sc<float>(anchor.height)) * E};
         plate.x   = std::clamp(plate.x, 0.0, std::max(0.0, sc<double>(MONW) - plate.width));
+        if (Dock::dockVertical())
+            plate.y = std::clamp(plate.y, 0.0, std::max(0.0, sc<double>(MONH) - plate.height));
         out.plate = plate.round();
 
         out.header = CBox{plate.x + P, plate.y + P, plate.width - 2 * P, HEADER_H * S}.round();

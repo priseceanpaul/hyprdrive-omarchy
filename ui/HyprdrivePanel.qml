@@ -1701,6 +1701,9 @@ Item {
       property string dragId: ""
       property string dragEdge: ""
       property real dragPos: 0
+      property real dragZone: 0
+      property string dragKind: ""
+      property var guides: []
       property bool wantReload: false
       property bool cmdOpen: false
       readonly property real pad: Style.space(26)
@@ -1770,7 +1773,11 @@ Item {
         root.runCtl(["islands-set", JSON.stringify(next)], true)
       }
       function patch(id, fields) {
-        var next = list.map(function(e) { return e.id === id ? Object.assign({}, e, fields) : e })
+        var me = byId(id), shared = me && me.kind === "sides" && fields.zone !== undefined
+        var next = list.map(function(e) {
+          if (e.id === id) return Object.assign({}, e, fields)
+          return shared && e.kind === "sides" ? Object.assign({}, e, { zone: fields.zone }) : e
+        })
         write(next)
       }
       function computeGeo(scr, w) {
@@ -1786,7 +1793,7 @@ Item {
         var ox = (w - bw * s) / 2
         var rects = []
         for (var j = 0; j < src.length; j++)
-          rects.push({ name: src[j].name, x: ox + (src[j].x - x0) * s, y: pad + (src[j].y - y0) * s, w: src[j].w * s, h: src[j].h * s })
+          rects.push({ name: src[j].name, x: ox + (src[j].x - x0) * s, y: pad + (src[j].y - y0) * s, w: src[j].w * s, h: src[j].h * s, s: s, rw: src[j].w, rh: src[j].h })
         return { rects: rects, height: bh * s + 2 * pad }
       }
       function buildPills(items, g) {
@@ -1795,28 +1802,87 @@ Item {
           var it = items[i], all = !it.monitors || it.monitors.length === 0 || it.monitors.indexOf("*") >= 0
           for (var j = 0; j < g.rects.length; j++)
             if (all || it.monitors.indexOf(g.rects[j].name) >= 0)
-              out.push({ id: it.id, kind: it.kind, name: it.name, edge: it.edge, pos: it.position, enabled: it.enabled, r: g.rects[j] })
+              out.push({ id: it.id, kind: it.kind, name: it.name, edge: it.edge, pos: it.position, zone: it.zone > 0 ? it.zone : (it.width || 160), enabled: it.enabled, r: g.rects[j] })
         }
         return out
       }
       function clamp01(v) { return Math.max(0, Math.min(1, v)) }
-      function dragTo(p, at) {
-        var r = p.r, edge = p.edge
-        if (p.kind === "dock") edge = at.y < r.y + r.h / 2 ? "top" : "bottom"
-        else if (p.kind === "custom") {
-          var best = Math.abs(at.y - r.y)
-          edge = "top"
-          var d = [["bottom", Math.abs(at.y - r.y - r.h)], ["left", Math.abs(at.x - r.x)], ["right", Math.abs(at.x - r.x - r.w)]]
-          for (var i = 0; i < d.length; i++) if (d[i][1] < best) { best = d[i][1]; edge = d[i][0] }
+      function edgeLen(edge) {
+        var src = screens.length ? screens : [{ w: 1920, h: 1080 }], m = 0
+        for (var i = 0; i < src.length; i++) m = Math.max(m, edge === "left" || edge === "right" ? src[i].h : src[i].w)
+        return Math.max(40, Math.round(m))
+      }
+      function alongLen(q, edge) { return edge === "left" || edge === "right" ? q.r.rh : q.r.rw }
+      // 0, quarters and 1, plus the centre and both ends of every other island on this edge.
+      function snapPts(p, edge) {
+        var pts = [0, 0.25, 0.5, 0.75, 1]
+        for (var i = 0; i < pills.length; i++) {
+          var q = pills[i]
+          if (q.id === p.id || q.edge !== edge) continue
+          var h = q.zone / (2 * alongLen(q, edge))
+          pts.push(q.pos - h, q.pos, q.pos + h)
+        }
+        return pts.filter(function(v) { return v >= 0 && v <= 1 })
+      }
+      function nearest(f, pts, tol) {
+        var best = null
+        for (var i = 0; i < pts.length; i++) if (Math.abs(pts[i] - f) <= tol && (best === null || Math.abs(pts[i] - f) < Math.abs(best - f))) best = pts[i]
+        return best
+      }
+      function dragTo(p, at, snap) {
+        var r = p.r, edge = "top", best = Math.abs(at.y - r.y)
+        var d = [["bottom", Math.abs(at.y - r.y - r.h)], ["left", Math.abs(at.x - r.x)], ["right", Math.abs(at.x - r.x - r.w)]]
+        for (var i = 0; i < d.length; i++) if (d[i][1] < best) { best = d[i][1]; edge = d[i][0] }
+        var horiz = edge === "top" || edge === "bottom", mini = horiz ? r.w : r.h
+        var pos = clamp01(horiz ? (at.x - r.x) / r.w : (at.y - r.y) / r.h)
+        var g = []
+        if (snap) {
+          var pts = snapPts(p, edge), tol = 8 / mini
+          var h = p.zone / (2 * (horiz ? r.rw : r.rh)), hit = null, shift = 0
+          var cand = [0, -h, h]
+          for (var k = 0; k < cand.length; k++) {
+            var t = nearest(pos + cand[k], pts, tol)
+            if (t !== null && (hit === null || Math.abs(t - pos - cand[k]) < Math.abs(shift))) { hit = t; shift = t - pos - cand[k] }
+          }
+          if (hit !== null) { pos = clamp01(pos + shift); g = [hit] }
         }
         dragId = p.id
+        dragKind = p.kind
         dragEdge = edge
-        dragPos = clamp01(edge === "left" || edge === "right" ? (at.y - r.y) / r.h : (at.x - r.x) / r.w)
+        dragZone = p.zone
+        dragPos = pos
+        guides = g
+      }
+      // An end of the bar follows the pointer; the zone grows or shrinks about its centre.
+      function resizeTo(p, at, snap) {
+        var r = p.r, horiz = p.edge === "top" || p.edge === "bottom"
+        var f = (horiz ? at.x - r.x : at.y - r.y) / (horiz ? r.w : r.h), g = []
+        if (snap) {
+          var t = nearest(f, snapPts(p, p.edge), 8 / (horiz ? r.w : r.h))
+          if (t !== null) { f = t; g = [t] }
+        }
+        var real = horiz ? r.rw : r.rh
+        dragId = p.id
+        dragKind = p.kind
+        dragEdge = p.edge
+        dragPos = p.pos
+        guides = g
+        dragZone = Math.max(p.kind === "custom" ? 40 : 80, Math.min(real, Math.round(2 * Math.abs(f - p.pos) * real)))
+      }
+      function guideLines() {
+        var out = [], horiz = dragEdge === "top" || dragEdge === "bottom"
+        for (var i = 0; i < geo.rects.length; i++) for (var j = 0; j < guides.length; j++) {
+          var r = geo.rects[i], f = guides[j]
+          out.push(horiz ? { x: r.x + f * r.w, y: r.y, w: 1, h: r.h, vert: true } : { x: r.x, y: r.y + f * r.h, w: r.w, h: 1, vert: false })
+        }
+        return out
       }
       function drop() {
-        var id = dragId, edge = dragEdge, pos = Math.round(dragPos * 1000) / 1000
+        var id = dragId, edge = dragEdge, pos = Math.round(dragPos * 1000) / 1000, zone = Math.round(dragZone)
         dragId = ""
-        if (id !== "") patch(id, { edge: edge, position: pos })
+        guides = []
+        dragKind = ""
+        if (id !== "") patch(id, { edge: edge, position: pos, zone: zone })
       }
       function addIsland() {
         var n = 1
@@ -1901,6 +1967,25 @@ Item {
           }
         }
         Repeater {
+          model: ime.dragId === "" ? [] : ime.guideLines()
+          Item {
+            required property var modelData
+            x: modelData.x; y: modelData.y; width: modelData.w; height: modelData.h
+            z: 0
+            Repeater {
+              model: Math.floor((parent.modelData.vert ? parent.height : parent.width) / Style.space(8))
+              Rectangle {
+                required property int index
+                x: parent.modelData.vert ? 0 : index * Style.space(8)
+                y: parent.modelData.vert ? index * Style.space(8) : 0
+                width: parent.modelData.vert ? 1 : Style.space(4)
+                height: parent.modelData.vert ? Style.space(4) : 1
+                color: root.accent
+              }
+            }
+          }
+        }
+        Repeater {
           model: ime.pills
           Rectangle {
             id: pill
@@ -1908,14 +1993,18 @@ Item {
             readonly property bool dragging: ime.dragId === modelData.id
             readonly property string edge: dragging ? ime.dragEdge : modelData.edge
             readonly property real pos: dragging ? ime.dragPos : modelData.pos
+            readonly property real zone: dragging || (ime.dragId !== "" && ime.dragKind === "sides" && modelData.kind === "sides") ? ime.dragZone : modelData.zone
             readonly property bool horiz: edge === "top" || edge === "bottom"
-            readonly property real cx: horiz ? modelData.r.x + pos * modelData.r.w : (edge === "left" ? modelData.r.x : modelData.r.x + modelData.r.w)
-            readonly property real cy: horiz ? (edge === "top" ? modelData.r.y : modelData.r.y + modelData.r.h) : modelData.r.y + pos * modelData.r.h
+            readonly property real edgeMini: horiz ? modelData.r.w : modelData.r.h
+            readonly property real barLen: Math.max(Style.space(14), Math.min(edgeMini, zone * modelData.r.s))
+            readonly property real cx: horiz ? modelData.r.x + Math.max(barLen / 2, Math.min(modelData.r.w - barLen / 2, pos * modelData.r.w)) : (edge === "left" ? modelData.r.x : modelData.r.x + modelData.r.w)
+            readonly property real cy: horiz ? (edge === "top" ? modelData.r.y : modelData.r.y + modelData.r.h) : modelData.r.y + Math.max(barLen / 2, Math.min(modelData.r.h - barLen / 2, pos * modelData.r.h))
+            readonly property real grip: Math.min(Style.space(8), barLen / 3)
             property bool moved: false
             property point pressAt
-            width: pillText.implicitWidth + Style.space(18)
-            height: Style.space(20)
-            radius: height / 2
+            width: horiz ? barLen : Style.space(20)
+            height: horiz ? Style.space(20) : barLen
+            radius: Style.space(10)
             x: cx - width / 2
             y: cy - height / 2
             z: dragging ? 3 : (ime.sel === modelData.id ? 2 : 1)
@@ -1923,33 +2012,48 @@ Item {
             opacity: modelData.enabled ? 1 : 0.35
             border.width: ime.sel === modelData.id ? 2 : 0
             border.color: root.fg
-            scale: dragging ? 1.08 : 1
-            Behavior on scale { NumberAnimation { duration: root.quick; easing.type: Easing.OutCubic } }
             Text {
               id: pillText
               textFormat: Text.PlainText
               anchors.centerIn: parent
+              width: Math.max(0, pill.barLen - 2 * pill.grip - Style.space(4))
+              horizontalAlignment: Text.AlignHCenter
+              elide: Text.ElideRight
+              visible: width > Style.space(24)
+              rotation: pill.horiz ? 0 : -90
               text: pill.modelData.name
               color: root.bg
               font.family: root.fontFamily
               font.pixelSize: Style.font.caption
               font.weight: Font.DemiBold
             }
-            MouseArea {
-              anchors.fill: parent
-              anchors.margins: -Style.space(3)
-              cursorShape: pill.dragging ? Qt.ClosedHandCursor : Qt.OpenHandCursor
-              onPressed: function(m) { pill.pressAt = mapToItem(mapItem, m.x, m.y); pill.moved = false }
-              onPositionChanged: function(m) {
-                if (!pressed) return
-                var at = mapToItem(mapItem, m.x, m.y)
-                if (!pill.moved && Math.abs(at.x - pill.pressAt.x) + Math.abs(at.y - pill.pressAt.y) < 5) return
-                pill.moved = true
-                ime.dragTo(pill.modelData, at)
-              }
-              onReleased: {
-                if (pill.moved) ime.drop()
-                else ime.sel = ime.sel === pill.modelData.id ? "" : pill.modelData.id
+            // The two ends resize the zone about its centre; the middle drags the island.
+            Repeater {
+              model: [-1, 0, 1]
+              MouseArea {
+                id: grab
+                required property int modelData
+                readonly property bool end: modelData !== 0
+                readonly property real off: !end ? pill.grip : (modelData < 0 ? 0 : (pill.horiz ? pill.width : pill.height) - pill.grip)
+                x: pill.horiz ? off : 0
+                y: pill.horiz ? 0 : off
+                width: pill.horiz ? (end ? pill.grip : pill.width - 2 * pill.grip) : pill.width
+                height: pill.horiz ? pill.height : (end ? pill.grip : pill.height - 2 * pill.grip)
+                cursorShape: end ? (pill.horiz ? Qt.SizeHorCursor : Qt.SizeVerCursor) : (pill.dragging ? Qt.ClosedHandCursor : Qt.OpenHandCursor)
+                onPressed: function(m) { pill.pressAt = mapToItem(mapItem, m.x, m.y); pill.moved = false }
+                onPositionChanged: function(m) {
+                  if (!pressed) return
+                  var at = mapToItem(mapItem, m.x, m.y)
+                  if (!pill.moved && Math.abs(at.x - pill.pressAt.x) + Math.abs(at.y - pill.pressAt.y) < 5) return
+                  pill.moved = true
+                  var snap = !(m.modifiers & Qt.ShiftModifier)
+                  if (end) ime.resizeTo(pill.modelData, at, snap)
+                  else ime.dragTo(pill.modelData, at, snap)
+                }
+                onReleased: {
+                  if (pill.moved) ime.drop()
+                  else ime.sel = ime.sel === pill.modelData.id ? "" : pill.modelData.id
+                }
               }
             }
           }
@@ -1962,7 +2066,7 @@ Item {
         Text {
           anchors.verticalCenter: parent.verticalCenter
           visible: !ime.selected
-          text: "Click an island to edit it, or drag it along its border."
+          text: "Click an island to edit it, drag it along any border, or drag a bar's end to resize it. Shift turns snapping off."
           color: root.dim
           font.family: root.fontFamily
           font.pixelSize: Style.font.caption
@@ -2006,7 +2110,7 @@ Item {
               Text {
                 visible: !imeCard.custom
                 anchors.verticalCenter: parent.verticalCenter
-                text: (imeCard.cur ? imeCard.cur.name : "") + "  -  built in, drag it along its border"
+                text: (imeCard.cur ? imeCard.cur.name : "") + "  -  built in, drag it to any border"
                 color: root.fg
                 font.family: root.fontFamily
                 font.pixelSize: Style.font.body
@@ -2029,6 +2133,25 @@ Item {
             }
           }
 
+          Row {
+            spacing: Style.space(6)
+            Text {
+              anchors.verticalCenter: parent.verticalCenter
+              width: Style.space(70)
+              text: "Region"
+              color: root.dim
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.caption
+            }
+            ValueSlider {
+              anchors.verticalCenter: parent.verticalCenter
+              from: imeCard.custom ? 40 : 80; to: imeCard.cur ? ime.edgeLen(imeCard.cur.edge) : 1920; stepSize: 10
+              value: imeCard.cur ? Math.min(to, imeCard.cur.zone || 160) : 160
+              valueText: Math.round(current) + " px"
+              onReleased: function(v) { if (imeCard.cur) ime.patch(imeCard.cur.id, { zone: Math.round(v) }) }
+            }
+          }
+
           Column {
             visible: imeCard.custom
             width: parent.width
@@ -2037,8 +2160,8 @@ Item {
               spacing: Style.space(6)
               Text {
                 anchors.verticalCenter: parent.verticalCenter
-                width: Style.space(70)
-                text: "Screens"
+                width: Style.space(90)
+                text: "Every screen"
                 color: root.dim
                 font.family: root.fontFamily
                 font.pixelSize: Style.font.caption

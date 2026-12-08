@@ -22,10 +22,13 @@ void feedPointerMotion(const Vector2D& delta) {
         // Pressure does not carry: leave the barrier, or the monitor, and the
         // push starts again from zero.
         // A held pointer presses nothing: its cursor is parked on the lock point.
-        if (pointerHeldByClient() || !atDockEdge(BOX, POINT, EDGE_BAND))
+        // Only the stretch of the edge inside dock:zone_width presses.
+        if (pointerHeldByClient() || !atDockEdge(BOX, POINT, EDGE_BAND) || !inDockZone(MONITOR, POINT))
             R.pressure = 0.F;
-        else
-            R.pressure += sc<float>(std::max(0.0, dockAtTop() ? -delta.y : delta.y)); // only motion INTO the dock's edge presses it
+        else {
+            const auto IN = dockInward();
+            R.pressure += sc<float>(std::max(0.0, -(delta.x * IN.x + delta.y * IN.y))); // only motion INTO the dock's edge presses it
+        }
 
         // Not updateAutohide: this must also pump the frame that the flip it may
         // have just armed needs, and damageIfChanged is where that lives.
@@ -107,8 +110,8 @@ CBox caretBox(const SLayout& layout, int index, float scale) {
     const auto& REF = layout.items[SLOTS[std::min(sc<size_t>(index), SLOTS.size() - 1)]].iconBox;
     const bool  END = sc<size_t>(index) >= SLOTS.size();
 
-    const double X = END ? REF.x + REF.width + ITEM_MARGIN_X * scale - W / 2.0 : REF.x - ITEM_MARGIN_X * scale - W / 2.0;
-    return CBox{X, REF.y, W, REF.height}.round();
+    const double A = END ? dockAlongLo(REF) + dockAlongLen(REF) + ITEM_MARGIN_X * scale - W / 2.0 : dockAlongLo(REF) - ITEM_MARGIN_X * scale - W / 2.0;
+    return (dockVertical() ? CBox{REF.x, A, REF.width, W} : CBox{A, REF.y, W, REF.height}).round();
 }
 }
 
@@ -138,7 +141,7 @@ SDropHit dropCellAt(PHLMONITOR monitor, const Vector2D& point, bool folderOffer)
     const auto SLOTS = stackSlots(LAYOUT);
     hit.gapIndex     = sc<int>(SLOTS.size());
     for (size_t k = 0; k < SLOTS.size(); ++k)
-        if (point.x < LAYOUT.items[SLOTS[k]].iconBox.x + LAYOUT.items[SLOTS[k]].iconBox.width / 2.0) {
+        if (dockAlong(point) < dockAlongLo(LAYOUT.items[SLOTS[k]].iconBox) + dockAlongLen(LAYOUT.items[SLOTS[k]].iconBox) / 2.0) {
             hit.gapIndex = sc<int>(k);
             break;
         }
@@ -152,7 +155,7 @@ SDropHit dropCellAt(PHLMONITOR monitor, const Vector2D& point, bool folderOffer)
     if (ITEM->stack && ITEM->stackDir) {
         // A folder is dropped INTO a stack only at its middle; its outer
         // quarters open a gap beside it, or no stack could ever be passed.
-        const double REL = (point.x - ITEM->iconBox.x) / std::max(1.0, ITEM->iconBox.width);
+        const double REL = (dockAlong(point) - dockAlongLo(ITEM->iconBox)) / std::max(1.0, dockAlongLen(ITEM->iconBox));
         if (!folderOffer || (REL > 0.25 && REL < 0.75)) {
             hit.cell      = ECell::Stack;
             hit.stackPath = ITEM->stackPath;
@@ -423,7 +426,7 @@ int dropIndexAt(PHLMONITOR monitor, const Vector2D& point) {
         // dragged app before it; an edge test leaves a dead strip between icons
         // where the drop has no answer at all.
         const auto& BOX = LAYOUT.items[SLOTS[k]].iconBox;
-        if (point.x < BOX.x + BOX.width / 2.0)
+        if (dockAlong(point) < dockAlongLo(BOX) + dockAlongLen(BOX) / 2.0)
             return sc<int>(k);
     }
 
@@ -441,7 +444,7 @@ int stackDropIndexAt(PHLMONITOR monitor, const Vector2D& point) {
     const auto SLOTS = stackSlots(LAYOUT);
     for (size_t k = 0; k < SLOTS.size(); ++k) {
         const auto& BOX = LAYOUT.items[SLOTS[k]].iconBox;
-        if (point.x < BOX.x + BOX.width / 2.0)
+        if (dockAlong(point) < dockAlongLo(BOX) + dockAlongLen(BOX) / 2.0)
             return sc<int>(k);
     }
     return sc<int>(SLOTS.size());

@@ -224,12 +224,15 @@ namespace Hyprdrive::HotCorner {
         // DRAG TO THE SIDE (NixOS dots): a window carried near the sides island's zone opens it
         // on its workspaces and shrinks as Hyprdrive's drag does. docs/manual.md#dragging-a-window-to-the-sides
         constexpr int    DRAG_TICK_MS = 16;
+        // A zone's edge: the island, the two sides and the custom zones all sit on one of four.
+        enum class EEdge { Top, Bottom, Left, Right };
+
         constexpr double DRAG_NEAR_PX = 120.0; // logical: how close to the zone opens the island
         constexpr double DRAG_LEAVE   = 0.45;  // of the monitor's width: further in closes it again
         wl_event_source* g_dragTimer  = nullptr;
         bool             g_islandDrag = false; // the island is open on this drag
         CBox             g_dragBox;            // the monitor it opened on, logical
-        bool             g_dragRight = true;   // which outer edge of it the sides island sits on
+        EEdge            g_dragEdge  = EEdge::Right; // which outer edge of it the sides island sits on
         Vector2D         g_dragLast;           // the pointer as last told to the island
         float            g_scaleFrom = 1.F, g_scaleTo = 1.F; // of full size, as drawn
         double           g_dragK    = 0.0; // the island's cell/monitor ratio; 0 until it says
@@ -333,6 +336,44 @@ namespace Hyprdrive::HotCorner {
             return 0;
         }
 
+        EEdge edgeNamed(const std::string& name, EEdge fallback) {
+            return name == "top" ? EEdge::Top : name == "bottom" ? EEdge::Bottom : name == "left" ? EEdge::Left : name == "right" ? EEdge::Right : fallback;
+        }
+
+        bool onHorizontal(EEdge e) {
+            return e == EEdge::Top || e == EEdge::Bottom;
+        }
+
+        // The pointer within `near` px of that edge of `box`.
+        bool nearEdge(const CBox& box, const Vector2D& p, EEdge e, double near) {
+            switch (e) {
+                case EEdge::Top: return p.y <= box.y + near;
+                case EEdge::Bottom: return p.y >= box.y + box.h - near;
+                case EEdge::Left: return p.x <= box.x + near;
+                default: return p.x >= box.x + box.w - near;
+            }
+        }
+
+        // `p`'s position along the edge, and the centre of a band at fraction `pos` of it.
+        double alongEdge(const Vector2D& p, EEdge e) {
+            return onHorizontal(e) ? p.x : p.y;
+        }
+
+        double bandCentre(const CBox& box, EEdge e, double pos) {
+            return onHorizontal(e) ? box.x + box.w * pos : box.y + box.h * pos;
+        }
+
+        // Nothing beyond the edge at `along`: only an outer edge counts, a screen beside it would take the zone's place.
+        bool outerEdge(const PHLMONITOR& monitor, EEdge e, double along) {
+            const auto     BOX = monitor->logicalBox();
+            const Vector2D PROBE = e == EEdge::Top ? Vector2D{along, BOX.y - 1} : e == EEdge::Bottom ? Vector2D{along, BOX.y + BOX.h + 1} :
+                e == EEdge::Left ? Vector2D{BOX.x - 1, along} : Vector2D{BOX.x + BOX.w + 1, along};
+            for (const auto& OTHER : State::monitorState()->monitors())
+                if (OTHER && OTHER != monitor && OTHER->m_enabled && OTHER->logicalBox().containsPoint(PROBE))
+                    return false;
+            return true;
+        }
+
         // THE SIDES (NixOS dots, docs/manual.md#the-hyprdrive-sides): the middle band of one monitor's
         // outer left or right edge, which the user chose. Only the outermost edge counts: a monitor
         // beside it puts the island where a window would be dropped on the other screen, so it is refused.
@@ -342,6 +383,8 @@ namespace Hyprdrive::HotCorner {
         constexpr const char* KEY_SIDES_DELAY  = "plugin:hyprdrive:sides:delay_ms";
         constexpr const char* KEY_SIDES_POS_L  = "plugin:hyprdrive:sides:position_left";
         constexpr const char* KEY_SIDES_POS_R  = "plugin:hyprdrive:sides:position_right";
+        constexpr const char* KEY_SIDES_EDGE_L = "plugin:hyprdrive:sides:edge_left";
+        constexpr const char* KEY_SIDES_EDGE_R = "plugin:hyprdrive:sides:edge_right";
 
         // The layout names the sides each screen's island is on, as "DP-1:left,DP-2:both".
         bool layoutHas(const PHLMONITOR& monitor, bool right) {
@@ -364,7 +407,8 @@ namespace Hyprdrive::HotCorner {
         }
 
         // The middle band of one outer edge, for a side the layout names, that the pointer is on.
-        bool sideAt(const Vector2D& point, double reach, PHLMONITOR& monitorOut, bool& rightOut) {
+        // `edgeOut`, if given, is the edge that island sits on (sides:edge_left / _right).
+        bool sideAt(const Vector2D& point, double reach, PHLMONITOR& monitorOut, bool& rightOut, EEdge* edgeOut = nullptr) {
             if (!Config::getValue<bool>(KEY_SIDES))
                 return false;
             for (const auto& M : State::monitorState()->monitors()) {
@@ -375,22 +419,17 @@ namespace Hyprdrive::HotCorner {
                 if (!BOX.containsPoint(point))
                     continue;
                 for (const bool RIGHT : {false, true}) {
-                    // Each side's band is centred at its own sides:position_left / _right.
-                    const double MID_Y = BOX.y + BOX.h * std::clamp(Config::getValue<float>(RIGHT ? KEY_SIDES_POS_R : KEY_SIDES_POS_L), 0.F, 1.F);
-                    if (std::abs(point.y - MID_Y) > HALF || !layoutHas(M, RIGHT))
+                    // Each side sits on its own edge, centred at its own sides:position_left / _right.
+                    const EEdge  EDGE = edgeNamed(Config::getValue<std::string>(RIGHT ? KEY_SIDES_EDGE_R : KEY_SIDES_EDGE_L), RIGHT ? EEdge::Right : EEdge::Left);
+                    const double MID  = bandCentre(BOX, EDGE, std::clamp(Config::getValue<float>(RIGHT ? KEY_SIDES_POS_R : KEY_SIDES_POS_L), 0.F, 1.F));
+                    if (std::abs(alongEdge(point, EDGE) - MID) > HALF || !layoutHas(M, RIGHT))
                         continue;
-                    if (RIGHT ? point.x < BOX.x + BOX.w - reach : point.x > BOX.x + reach)
-                        continue;
-                    // Only an outer edge: a screen beside it would take the island's place.
-                    const Vector2D PROBE{RIGHT ? BOX.x + BOX.w + 1 : BOX.x - 1, MID_Y};
-                    bool           taken = false;
-                    for (const auto& OTHER : State::monitorState()->monitors())
-                        if (OTHER && OTHER != M && OTHER->m_enabled && OTHER->logicalBox().containsPoint(PROBE))
-                            taken = true;
-                    if (taken)
+                    if (!nearEdge(BOX, point, EDGE, reach) || !outerEdge(M, EDGE, MID))
                         continue;
                     monitorOut = M;
                     rightOut   = RIGHT;
+                    if (edgeOut)
+                        *edgeOut = EDGE;
                     return true;
                 }
             }
@@ -424,11 +463,12 @@ namespace Hyprdrive::HotCorner {
             if (!g_islandDrag) {
                 PHLMONITOR MONITOR;
                 bool       RIGHT = true;
-                if (!sideAt(POINT, DRAG_NEAR_PX, MONITOR, RIGHT) || dragBlocked(MONITOR) || !g_pEventManager)
+                EEdge      EDGE  = EEdge::Right;
+                if (!sideAt(POINT, DRAG_NEAR_PX, MONITOR, RIGHT, &EDGE) || dragBlocked(MONITOR) || !g_pEventManager)
                     return;
                 g_islandDrag = true;
                 g_dragBox    = MONITOR->logicalBox();
-                g_dragRight  = RIGHT;
+                g_dragEdge   = EDGE;
                 g_dragLast   = POINT;
                 g_pEventManager->postEvent(SHyprIPCEvent{.event = "hyprdriveislanddrag", .data = sideData(MONITOR, RIGHT)});
                 miniTo(g_dragK > 0.0 ? g_dragK : Config::getDragMiniScale());
@@ -436,8 +476,9 @@ namespace Hyprdrive::HotCorner {
             }
 
             // Carried well inward, away from the edge: it closes and the window grows to the drag's size.
-            const double INWARD = g_dragRight ? g_dragBox.x + g_dragBox.w - POINT.x : POINT.x - g_dragBox.x;
-            if (INWARD > g_dragBox.w * DRAG_LEAVE) {
+            const double INWARD = g_dragEdge == EEdge::Right ? g_dragBox.x + g_dragBox.w - POINT.x : g_dragEdge == EEdge::Left ? POINT.x - g_dragBox.x :
+                g_dragEdge == EEdge::Top ? POINT.y - g_dragBox.y : g_dragBox.y + g_dragBox.h - POINT.y;
+            if (INWARD > (onHorizontal(g_dragEdge) ? g_dragBox.h : g_dragBox.w) * DRAG_LEAVE) {
                 if (g_pEventManager)
                     g_pEventManager->postEvent(SHyprIPCEvent{.event = "hyprdriveislanddragend", .data = ""});
                 g_islandDrag = false;
@@ -455,25 +496,25 @@ namespace Hyprdrive::HotCorner {
         constexpr const char* KEY_ISLAND_DELAY = "plugin:hyprdrive:island:delay_ms";
         constexpr const char* KEY_ISLAND_WIDTH = "plugin:hyprdrive:island:zone_width";
         constexpr const char* KEY_ISLAND_POS   = "plugin:hyprdrive:island:position";
+        constexpr const char* KEY_ISLAND_EDGE  = "plugin:hyprdrive:island:edge";
         constexpr const char* KEY_ZONES        = "plugin:hyprdrive:islands:zones";
 
         wl_event_source* g_islandTimer   = nullptr;
         bool             g_islandPending = false;
         bool             g_islandLatched = false;
 
-        // The monitor whose outer top edge the pointer is on, within the middle band.
+        // The monitor whose outer island edge (island:edge, top by default) the pointer is on, within the middle band.
         PHLMONITOR islandMonitor(const Vector2D& point, double reach) {
             const double HALF = std::max(40, Config::getValue<int>(KEY_ISLAND_WIDTH)) / 2.0 + reach;
+            const EEdge  EDGE = edgeNamed(Config::getValue<std::string>(KEY_ISLAND_EDGE), EEdge::Top);
             for (const auto& M : State::monitorState()->monitors()) {
                 if (!M || !M->m_enabled)
                     continue;
                 const auto BOX = M->logicalBox();
-                if (!BOX.containsPoint(point) || point.y > BOX.y + EDGE_PX + reach || std::abs(point.x - (BOX.x + BOX.w * std::clamp(Config::getValue<float>(KEY_ISLAND_POS), 0.F, 1.F))) > HALF)
+                if (!BOX.containsPoint(point) || !nearEdge(BOX, point, EDGE, EDGE_PX + reach) ||
+                    std::abs(alongEdge(point, EDGE) - bandCentre(BOX, EDGE, std::clamp(Config::getValue<float>(KEY_ISLAND_POS), 0.F, 1.F))) > HALF)
                     continue;
-                for (const auto& OTHER : State::monitorState()->monitors())
-                    if (OTHER && OTHER != M && OTHER->m_enabled && OTHER->logicalBox().containsPoint(Vector2D{point.x, BOX.y - 1}))
-                        return nullptr;
-                return M;
+                return outerEdge(M, EDGE, alongEdge(point, EDGE)) ? M : nullptr;
             }
             return nullptr;
         }
@@ -623,30 +664,17 @@ namespace Hyprdrive::HotCorner {
 
         // The monitor whose outer edge the pointer is on, within the zone's band (as islandMonitor does for the top).
         PHLMONITOR zoneMonitor(const SZone& z, const Vector2D& point) {
-            const bool HORIZ = z.edge == "top" || z.edge == "bottom";
+            const EEdge EDGE = edgeNamed(z.edge, EEdge::Top);
             for (const auto& M : State::monitorState()->monitors()) {
                 if (!M || !M->m_enabled || std::ranges::none_of(z.monitors, [&](const std::string& n) { return n == "*" || n == M->m_name; }))
                     continue;
                 const auto BOX = M->logicalBox();
                 if (!BOX.containsPoint(point))
                     continue;
-                const bool NEAR = z.edge == "top" ? point.y <= BOX.y + EDGE_PX :
-                    z.edge == "bottom"            ? point.y >= BOX.y + BOX.h - EDGE_PX :
-                    z.edge == "left"              ? point.x <= BOX.x + EDGE_PX :
-                                                    point.x >= BOX.x + BOX.w - EDGE_PX;
-                const double MID = HORIZ ? BOX.x + BOX.w * z.pos : BOX.y + BOX.h * z.pos;
-                if (!NEAR || std::abs((HORIZ ? point.x : point.y) - MID) > z.width / 2.0)
+                const double MID = bandCentre(BOX, EDGE, z.pos);
+                if (!nearEdge(BOX, point, EDGE, EDGE_PX) || std::abs(alongEdge(point, EDGE) - MID) > z.width / 2.0)
                     continue;
-                // Only an outer edge: a screen beside it would take the island's place.
-                const Vector2D PROBE = z.edge == "top" ? Vector2D{point.x, BOX.y - 1} :
-                    z.edge == "bottom"                 ? Vector2D{point.x, BOX.y + BOX.h + 1} :
-                    z.edge == "left"                   ? Vector2D{BOX.x - 1, point.y} :
-                                                         Vector2D{BOX.x + BOX.w + 1, point.y};
-                bool           taken = false;
-                for (const auto& OTHER : State::monitorState()->monitors())
-                    if (OTHER && OTHER != M && OTHER->m_enabled && OTHER->logicalBox().containsPoint(PROBE))
-                        taken = true;
-                if (!taken)
+                if (outerEdge(M, EDGE, alongEdge(point, EDGE)))
                     return M;
             }
             return nullptr;

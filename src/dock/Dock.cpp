@@ -100,8 +100,12 @@ CBox hoverBox(const CBox& iconBox, float scale) {
 void renderRunningDot(PHLMONITOR monitor, const SLayout& layout, const SItem& item, const STally& tally, int dotSize, const CHyprColor& dotColor) {
     const float SCALE = std::max(monitor->m_scale, 0.01F);
     const float SIZE  = std::max(1.F, sc<float>(dotSize) * SCALE);
-    const float CX    = sc<float>(item.iconBox.x) + sc<float>(item.iconBox.width) / 2.F;
-    const float TOP   = sc<float>(item.iconBox.y) + sc<float>(item.iconBox.height) + DOT_MARGIN_B * SCALE;
+    // The dots sit on the icon's side towards the dock's edge: below it, or in a column beside it.
+    const bool  VERT  = dockVertical();
+    const bool  LEFT  = dockEdge() == EDockEdge::Left;
+    const float CX    = sc<float>(VERT ? item.iconBox.y + item.iconBox.height / 2.0 : item.iconBox.x + item.iconBox.width / 2.0);
+    const float TOP   = VERT ? (LEFT ? sc<float>(item.iconBox.x) - DOT_MARGIN_B * SCALE - SIZE : sc<float>(item.iconBox.x + item.iconBox.width) + DOT_MARGIN_B * SCALE) :
+                               sc<float>(item.iconBox.y) + sc<float>(item.iconBox.height) + DOT_MARGIN_B * SCALE;
 
     const CHyprColor DOTCOL = dotColor;
 
@@ -121,7 +125,7 @@ void renderRunningDot(PHLMONITOR monitor, const SLayout& layout, const SItem& it
     size_t count = std::max<size_t>(itemWindowCount(item, tally), 1);
 
     const float  GAP    = 3.F * SCALE;
-    const size_t PERROW = std::max<size_t>(1, sc<size_t>((sc<float>(item.iconBox.width) + GAP) / (SIZE + GAP)));
+    const size_t PERROW = std::max<size_t>(1, sc<size_t>((sc<float>(VERT ? item.iconBox.height : item.iconBox.width) + GAP) / (SIZE + GAP)));
     count               = std::min(count, PERROW * 2);
     const size_t ROW1   = std::min(count, PERROW);
     const size_t ROW2   = count - ROW1;
@@ -130,7 +134,8 @@ void renderRunningDot(PHLMONITOR monitor, const SLayout& layout, const SItem& it
         const float SPAN = sc<float>(n) * SIZE + sc<float>(n - 1) * GAP;
         for (size_t i = 0; i < n; ++i) {
             CRectPassElement::SRectData dot;
-            dot.box   = CBox{std::round(CX - SPAN / 2.F + sc<float>(i) * (SIZE + GAP)), std::round(top), std::round(SIZE), std::round(SIZE)};
+            const float ALONG = std::round(CX - SPAN / 2.F + sc<float>(i) * (SIZE + GAP));
+            dot.box           = VERT ? CBox{std::round(top), ALONG, std::round(SIZE), std::round(SIZE)} : CBox{ALONG, std::round(top), std::round(SIZE), std::round(SIZE)};
             dot.color = DOTCOL;
             // `border-radius: 5px` on a 5px box: a circle. Truncated, not
             // rounded -- a radius even slightly OVER half the box collapses the
@@ -143,7 +148,7 @@ void renderRunningDot(PHLMONITOR monitor, const SLayout& layout, const SItem& it
 
     drawRow(ROW1, TOP);
     if (ROW2)
-        drawRow(ROW2, TOP + SIZE + std::max(1.F, 2.F * SCALE));
+        drawRow(ROW2, TOP + (VERT && LEFT ? -1.F : 1.F) * (SIZE + std::max(1.F, 2.F * SCALE)));
 }
 
 // `_notificationBadgeCountToText`, same thresholds and the same rounding.
@@ -491,11 +496,21 @@ void renderTooltip(PHLMONITOR monitor, const SLayout& layout, const CBox& anchor
     // uses -- the host styles both with one css rule and this is that decision
     // in code.
     const float BOTTOM = g_tip.bottomY > 0.F ? g_tip.bottomY : sc<float>(layout.pill.y);
-    // A top dock's label hangs below the pill: its bottom is the pill's bottom plus the gap and its own height.
-    const float LABELBOTTOM = dockAtTop() && g_tip.bottomY <= 0.F ?
-        sc<float>(layout.pill.y + layout.pill.height) + OverviewRender::LABEL_PILL_GAP * SCALE + sc<float>(OverviewRender::labelPillBox(monitor, g_tip.name, CX, 0.0, SCALE).height) :
-        BOTTOM - OverviewRender::LABEL_PILL_GAP * SCALE;
-    OverviewRender::labelPill(monitor, g_tip.name, CX, LABELBOTTOM, ALPHA, SCALE);
+    // The label stands off the pill, away from its edge: below a top dock, beside a left or right one.
+    const auto  EDGE  = g_tip.bottomY > 0.F ? EDockEdge::Bottom : dockEdge();
+    const CBox  PLATE = EDGE == EDockEdge::Bottom ? CBox{} : OverviewRender::labelPillBox(monitor, g_tip.name, CX, 0.0, SCALE);
+    const float GAP   = OverviewRender::LABEL_PILL_GAP * SCALE;
+    switch (EDGE) {
+        case EDockEdge::Top: OverviewRender::labelPill(monitor, g_tip.name, CX, sc<float>(layout.pill.y + layout.pill.height) + GAP + sc<float>(PLATE.height), ALPHA, SCALE); break;
+        case EDockEdge::Left:
+        case EDockEdge::Right: {
+            const float CY = sc<float>(g_tip.anchor.y) + sc<float>(g_tip.anchor.height) / 2.F;
+            const float LX = EDGE == EDockEdge::Left ? sc<float>(layout.pill.x + layout.pill.width) + GAP + sc<float>(PLATE.width) / 2.F : sc<float>(layout.pill.x) - GAP - sc<float>(PLATE.width) / 2.F;
+            OverviewRender::labelPill(monitor, g_tip.name, LX, CY + sc<float>(PLATE.height) / 2.F, ALPHA, SCALE);
+            break;
+        }
+        default: OverviewRender::labelPill(monitor, g_tip.name, CX, BOTTOM - GAP, ALPHA, SCALE); break;
+    }
 }
 }
 
@@ -820,6 +835,7 @@ static uint32_t packColor(const CHyprColor& c) {
 }
 
 // `edge` > 0: the ear's curve stroked that wide in `ec`, carrying the border on.
+// `right`/`top`: which corner of the square the cutting circle is centred on.
 static SP<Render::ITexture> islandEar(int size, const CHyprColor& c, bool right, bool top, int edge = 0, const CHyprColor& ec = {}) {
     static std::map<std::tuple<int, uint32_t, bool, int, uint32_t, bool>, SP<Render::ITexture>> cache;
     const auto KEY = std::make_tuple(size, packColor(c), right, edge, edge > 0 ? packColor(ec) : 0U, top);
@@ -860,20 +876,36 @@ static CHyprColor islandTint() {
 }
 
 // `edge`: the pill's own border colour, so the ears carry it on unbroken.
-// `top`: the plate hangs from the top edge (a top dock), so its ears are mirrored.
-static void renderIslandEars(PHLMONITOR monitor, const CBox& pill, const CHyprColor& edge, const CHyprColor* tint = nullptr, bool top = false) {
-    const int SIZE = sc<int>(std::round(std::min<double>(10.0 * monitor->m_scale, pill.h)));
+// `place`: the edge the plate hangs from; its two ears flank the pill along it.
+static void renderIslandEars(PHLMONITOR monitor, const CBox& pill, const CHyprColor& edge, const CHyprColor* tint = nullptr, EDockEdge place = EDockEdge::Bottom) {
+    const bool VERT = place == EDockEdge::Left || place == EDockEdge::Right;
+    const int  SIZE = sc<int>(std::round(std::min<double>(10.0 * monitor->m_scale, VERT ? pill.w : pill.h)));
     if (SIZE < 2)
         return;
     const CHyprColor C    = tint ? *tint : islandTint();
     const bool       EDGE = Config::getValue<bool>(KEY_ISLAND_EDGE);
     const int        BW   = EDGE ? std::max(1, Hyprdrive::Config::getValue<int>("general:border_size")) : 0;
-    const double     Y    = top ? std::round(pill.y) : std::round(pill.y + pill.h - SIZE);
-    for (const bool RIGHT : {false, true}) {
+    // SECOND is the far ear along the edge: the right one, or the lower one on a vertical dock.
+    for (const bool SECOND : {false, true}) {
         CTexPassElement::SRenderData data;
-        data.tex = islandEar(SIZE, C, RIGHT, top, BW, edge);
-        data.box = CBox{RIGHT ? std::round(pill.x + pill.w) : std::round(pill.x) - SIZE, Y, sc<double>(SIZE), sc<double>(SIZE)};
-        data.a   = 1.F;
+        switch (place) {
+            case EDockEdge::Top:
+                data.tex = islandEar(SIZE, C, SECOND, true, BW, edge);
+                data.box = CBox{SECOND ? std::round(pill.x + pill.w) : std::round(pill.x) - SIZE, std::round(pill.y), sc<double>(SIZE), sc<double>(SIZE)};
+                break;
+            case EDockEdge::Left:
+            case EDockEdge::Right: {
+                const bool LEFT = place == EDockEdge::Left;
+                data.tex        = islandEar(SIZE, C, LEFT, SECOND, BW, edge);
+                data.box        = CBox{LEFT ? std::round(pill.x) : std::round(pill.x + pill.w - SIZE), SECOND ? std::round(pill.y + pill.h) : std::round(pill.y) - SIZE, sc<double>(SIZE), sc<double>(SIZE)};
+                break;
+            }
+            default:
+                data.tex = islandEar(SIZE, C, SECOND, false, BW, edge);
+                data.box = CBox{SECOND ? std::round(pill.x + pill.w) : std::round(pill.x) - SIZE, std::round(pill.y + pill.h - SIZE), sc<double>(SIZE), sc<double>(SIZE)};
+                break;
+        }
+        data.a = 1.F;
         if (data.tex && Stacks::drawableBox(data.box))
             g_pHyprRenderer->m_renderPass.add(makeUnique<CTexPassElement>(data));
     }
@@ -925,10 +957,6 @@ void stylePlate(PHLMONITOR monitor, const CBox& box, int rounding, float alpha, 
 
 void minimizeWithFlight(PHLMONITOR monitor, PHLWINDOW window, bool bounceOnLand, std::optional<CBox> startBox) {
     Flight::minimize(monitor, window, bounceOnLand, startBox);
-}
-
-bool dockOnTopEdge() {
-    return dockAtTop();
 }
 
 CBox roomPillGlobal(PHLMONITOR monitor) {
@@ -1063,10 +1091,7 @@ float dragGlow(PHLMONITOR monitor, const SLayout& layout, const Vector2D& mouse)
 static bool dockInUse(PHLMONITOR monitor, const SLayout& layout, const Vector2D& mouse) {
     if (layout.pill.empty())
         return false;
-    CBox reach = layout.pill;
-    reach.height += EDGE_MARGIN * monitor->m_scale;
-    if (dockAtTop())
-        reach.y -= EDGE_MARGIN * monitor->m_scale;
+    const CBox reach = withEdgeMargin(monitor, layout.pill);
     const auto BOX    = monitor->logicalBox();
     const auto POINT  = g_pInputManager->getMouseCoordsInternal();
     const bool ATEDGE = atDockEdge(BOX, POINT, REVEAL_BAND);
@@ -1079,20 +1104,20 @@ float dragGlow(PHLMONITOR monitor, const SLayout& layout, const Vector2D& mouse)
     if (!g_flight.windowDragActive || layout.pill.empty())
         return 0.F;
 
-    const float H       = sc<float>(monitor->m_size.y) * monitor->m_scale;
-    if (dockAtTop()) {
-        const float BANDEND = H * DRAG_GLOW_BAND, PILLEND = sc<float>(layout.pill.y + layout.pill.height);
-        if (sc<float>(mouse.y) >= BANDEND || PILLEND >= BANDEND)
-            return 0.F;
-        return std::clamp((BANDEND - sc<float>(mouse.y)) / (BANDEND - PILLEND), 0.F, 1.F);
+    // Distances from the dock's edge: the pointer's, the pill's inner face, and the band's end.
+    const float W = sc<float>(monitor->m_size.x) * monitor->m_scale, H = sc<float>(monitor->m_size.y) * monitor->m_scale;
+    float       mouseD = 0.F, pillD = 0.F, span = H;
+    switch (dockEdge()) {
+        case EDockEdge::Top: mouseD = sc<float>(mouse.y), pillD = sc<float>(layout.pill.y + layout.pill.height); break;
+        case EDockEdge::Left: mouseD = sc<float>(mouse.x), pillD = sc<float>(layout.pill.x + layout.pill.width), span = W; break;
+        case EDockEdge::Right: mouseD = W - sc<float>(mouse.x), pillD = W - sc<float>(layout.pill.x), span = W; break;
+        default: mouseD = H - sc<float>(mouse.y), pillD = H - sc<float>(layout.pill.y); break;
     }
-    const float BANDTOP = H * (1.F - DRAG_GLOW_BAND);
-    const float PILLTOP = sc<float>(layout.pill.y);
-
-    if (sc<float>(mouse.y) <= BANDTOP || PILLTOP <= BANDTOP)
+    const float BANDD = span * DRAG_GLOW_BAND;
+    if (mouseD >= BANDD || pillD >= BANDD)
         return 0.F;
 
-    return std::clamp((sc<float>(mouse.y) - BANDTOP) / (PILLTOP - BANDTOP), 0.F, 1.F);
+    return std::clamp((BANDD - mouseD) / (BANDD - pillD), 0.F, 1.F);
 }
 
 // [FLIGHT] settleFlights is gone, and it is not a rename: P0's monitor-removed
@@ -1138,8 +1163,26 @@ std::vector<std::pair<std::string, double>> iconWarmList() {
     return out;
 }
 
-// The hop's drawing: each urgent app's icon, at its RESTING x, rising out of the
-// bottom edge by the hop's lift. Only ever called with the dock fully away.
+// An icon's hop: `lift` px away from the dock's edge, up on the usual bottom one.
+static void liftAway(CBox& box, float lift) {
+    const auto IN = dockInward();
+    box.x += IN.x * lift;
+    box.y += IN.y * lift;
+}
+
+// `IB` risen `up` px out of the dock's edge (monitor-local render px): a square icon box.
+static CBox edgeRiseBox(PHLMONITOR monitor, const CBox& IB, float up) {
+    const float W = sc<float>(monitor->m_size.x * monitor->m_scale), H = sc<float>(monitor->m_size.y * monitor->m_scale);
+    switch (dockEdge()) {
+        case EDockEdge::Top: return CBox{IB.x, up - IB.height, IB.width, IB.height};
+        case EDockEdge::Left: return CBox{up - IB.width, IB.y, IB.width, IB.height};
+        case EDockEdge::Right: return CBox{W - up, IB.y, IB.width, IB.height};
+        default: return CBox{IB.x, H - up, IB.width, IB.height};
+    }
+}
+
+// The hop's drawing: each urgent app's icon, at its RESTING place along the edge,
+// rising out of the dock's edge by the hop's lift. Only ever called with the dock fully away.
 void renderUrgentHop(PHLMONITOR monitor) {
     if (!Config::getValue<bool>(KEY_AUTOHIDE) || !Config::getValue<bool>(KEY_URGENT_NOTIFY))
         return;
@@ -1159,7 +1202,6 @@ void renderUrgentHop(PHLMONITOR monitor) {
         return;
     }
 
-    const float EDGE = sc<float>(monitor->m_size.y * monitor->m_scale); // monitor-local render px
     for (const SItem* ITEM : urgent) {
         const auto TEX = OverviewRender::appIcon(ITEM->icon, false, false, restingIconPx(monitor));
         if (!TEX || !TEX->ok())
@@ -1170,7 +1212,7 @@ void renderUrgentHop(PHLMONITOR monitor) {
             continue;
         CTexPassElement::SRenderData d;
         d.tex = TEX;
-        d.box = dockAtTop() ? CBox{IB.x, UP - IB.height, IB.width, IB.height} : CBox{IB.x, EDGE - UP, IB.width, IB.height};
+        d.box = edgeRiseBox(monitor, IB, UP);
         d.a   = 1.F;
         g_pHyprRenderer->m_renderPass.add(makeUnique<CTexPassElement>(d));
     }
@@ -1184,7 +1226,6 @@ void renderUrgentHop(PHLMONITOR monitor) {
 // dock shows, so the only thing it needs frames for (review 2026-11-09).
 bool renderStackPeek(PHLMONITOR monitor) {
     const auto& BASE    = baseLayout(monitor);
-    const float EDGE    = sc<float>(monitor->m_size.y * monitor->m_scale); // monitor-local render px
     bool        running = false;
     for (const auto& ITEM : BASE.items) {
         if (!ITEM.stack || ITEM.placeholder || ITEM.stackPath.empty())
@@ -1202,7 +1243,7 @@ bool renderStackPeek(PHLMONITOR monitor) {
         const float UP    = std::round(CURVE * 0.55F * sc<float>(IB.height));
         if (UP < 1.F)
             continue;
-        const CBox  AT = dockAtTop() ? CBox{IB.x, UP - IB.height, IB.width, IB.height} : CBox{IB.x, EDGE - UP, IB.width, IB.height};
+        const CBox  AT = edgeRiseBox(monitor, IB, UP);
         if (!Stacks::drawCell(monitor, ITEM, AT, 1.F, DockTilt::SPose{}))
             if (const auto TEX = OverviewRender::appIcon(ITEM.icon, false, false, restingIconPx(monitor)); TEX && TEX->ok() && Stacks::drawableBox(AT)) {
                 CTexPassElement::SRenderData d;
@@ -1323,9 +1364,16 @@ void render(PHLMONITOR monitor) {
     // Island style: the bottom corners run off screen, and two ears join the edge.
     const auto COLOR      = BorderFade::color(monitor, BorderFade::key("dock-pill", sc<uint64_t>(monitor->m_id)), dockInUse(monitor, LAYOUT, MOUSELOCAL),
                                               Hyprdrive::Config::restingBorderColor(), Hyprdrive::Config::highlightColor().modifyA(1.F));
-    const CBox PLATE = islandStyle() ? (dockAtTop() ? CBox{LAYOUT.pill.x, LAYOUT.pill.y - LAYOUT.rounding, LAYOUT.pill.w, LAYOUT.pill.h + LAYOUT.rounding} :
-                                                      CBox{LAYOUT.pill.x, LAYOUT.pill.y, LAYOUT.pill.w, LAYOUT.pill.h + LAYOUT.rounding}) :
-                                     LAYOUT.pill;
+    CBox PLATE = LAYOUT.pill;
+    if (islandStyle()) {
+        const double R = LAYOUT.rounding;
+        switch (dockEdge()) {
+            case EDockEdge::Top: PLATE = CBox{PLATE.x, PLATE.y - R, PLATE.w, PLATE.h + R}; break;
+            case EDockEdge::Left: PLATE = CBox{PLATE.x - R, PLATE.y, PLATE.w + R, PLATE.h}; break;
+            case EDockEdge::Right: PLATE = CBox{PLATE.x, PLATE.y, PLATE.w + R, PLATE.h}; break;
+            default: PLATE = CBox{PLATE.x, PLATE.y, PLATE.w, PLATE.h + R}; break;
+        }
+    }
     if (islandStyle()) {
         queueDockFrost(monitor, PLATE, LAYOUT.rounding, 1.F, {}, nullptr, false, 2.F, INT_MIN, INT_MIN);
         CRectPassElement::SRectData fill;
@@ -1335,7 +1383,7 @@ void render(PHLMONITOR monitor) {
         fill.roundingPower = 2.F;
         if (Stacks::drawableBox(PLATE))
             g_pHyprRenderer->m_renderPass.add(makeUnique<CRectPassElement>(fill));
-        renderIslandEars(monitor, LAYOUT.pill, COLOR, nullptr, dockAtTop());
+        renderIslandEars(monitor, LAYOUT.pill, COLOR, nullptr, dockEdge());
     } else
         frostedPlate(monitor, PLATE, LAYOUT.rounding, 1.F);
 
@@ -1415,7 +1463,7 @@ void render(PHLMONITOR monitor) {
             // Y8. The ICON leaves the pill, the running dot and the badge stay
             // where they are -- which is what macOS does and what keeps the hop
             // from reading as the whole cell coming loose.
-            data.box.y -= bounceLift(ITEM.wmClass, sc<float>(ITEM.iconBox.height));
+            liftAway(data.box, bounceLift(ITEM.wmClass, sc<float>(ITEM.iconBox.height)));
 
             // V11 V4. A stack has no window class, so Y8's hop cannot key on
             // one -- its acknowledgement and its refusal are keyed on the path
@@ -1437,7 +1485,7 @@ void render(PHLMONITOR monitor) {
             // Dock stacks B: the cell a drag of files would land in lifts and
             // takes the accent ring.
             if (springArmed(ITEM) || (ITEM.stack && !ITEM.stackPath.empty() && ITEM.stackPath == DockDrop::hoveredStack()) || (!ITEM.stack && ITEM.uri == "trash:///" && DockDrop::hoveringTrash())) {
-                data.box.y -= std::round(0.12 * ITEM.iconBox.height);
+                liftAway(data.box, sc<float>(std::round(0.12 * ITEM.iconBox.height)));
                 CBorderPassElement::SBorderData ring;
                 const double PAD = std::round(3.0 * monitor->m_scale);
                 ring.box        = CBox{data.box.x - PAD, data.box.y - PAD, data.box.width + 2 * PAD, data.box.height + 2 * PAD}.round();
@@ -1450,11 +1498,11 @@ void render(PHLMONITOR monitor) {
 
             // Dock stacks: the Trash hops when something lands in it.
             if (!ITEM.stack && ITEM.uri == "trash:///")
-                data.box.y -= Stacks::bounceLift("trash:///", sc<float>(ITEM.iconBox.height));
+                liftAway(data.box, Stacks::bounceLift("trash:///", sc<float>(ITEM.iconBox.height)));
 
             if (ITEM.stack) {
-                data.box.y -= Stacks::bounceLift(ITEM.stackPath, sc<float>(ITEM.iconBox.height));
-                data.box.x += Stacks::shakeOffset(ITEM.stackPath, sc<float>(ITEM.iconBox.width));
+                liftAway(data.box, Stacks::bounceLift(ITEM.stackPath, sc<float>(ITEM.iconBox.height)));
+                (dockVertical() ? data.box.y : data.box.x) += Stacks::shakeOffset(ITEM.stackPath, sc<float>(ITEM.iconBox.width));
             }
 
             // X31 `dance-urgent-applications`. CBox::rot is radians about the
@@ -1502,7 +1550,8 @@ void render(PHLMONITOR monitor) {
     // not in LAYOUT.items, so nothing can hover or click them on the way out.
     // Shifted by the same autohide slide the live items got.
     if (const auto ARR = g_arrange.find(monitor->m_id); ARR != g_arrange.end() && !ARR->second.exits.empty()) {
-        const double DY = LAYOUT.pill.y - arranged(monitor->m_id, baseLayout(monitor)).pill.y;
+        const auto   REST = arranged(monitor->m_id, baseLayout(monitor)).pill;
+        const double DY   = dockVertical() ? LAYOUT.pill.x - REST.x : LAYOUT.pill.y - REST.y;
         for (const auto& EXIT : ARR->second.exits) {
             const float T = std::clamp(Hyprdrive::Config::animElapsedMs(EXIT.since) / EXIT_MS, 0.F, 1.F);
             if (T >= 1.F)
@@ -1513,7 +1562,7 @@ void render(PHLMONITOR monitor) {
             const float U = 1.F - T;
             CTexPassElement::SRenderData data;
             data.tex = TEX;
-            data.box = scaledAboutCentre(EXIT.item.iconBox, 0.2F + 0.8F * U * U).translate({0.0, DY}).round();
+            data.box = scaledAboutCentre(EXIT.item.iconBox, 0.2F + 0.8F * U * U).translate(dockVertical() ? Vector2D{DY, 0.0} : Vector2D{0.0, DY}).round();
             data.a   = U * U;
             g_pHyprRenderer->m_renderPass.add(makeUnique<CTexPassElement>(data));
         }

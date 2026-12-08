@@ -214,12 +214,21 @@ namespace StacksDetail {
 
         constexpr double MARGIN = 16.0;
         const double     MONW   = MON->m_size.x;
-        const double     TOP    = std::max(0.0, sc<double>(OvInternal::overviewTopChromeBottomL(MON) - sc<float>(MON->m_position.y))) + MARGIN;
+        // Clear of the dock's pill, whichever edge it stands on.
         const auto       PILL   = Dock::layout(MON).pill;
-        const double     BOTTOM = (PILL.width >= 1 ? PILL.y / S : MON->m_size.y) - MARGIN;
+        double           TOP    = std::max(0.0, sc<double>(OvInternal::overviewTopChromeBottomL(MON) - sc<float>(MON->m_position.y))) + MARGIN;
+        double           BOTTOM = MON->m_size.y - MARGIN, MINX = 0.0, MAXX = MONW;
+        if (PILL.width >= 1) {
+            switch (Dock::dockEdge()) {
+                case Dock::EDockEdge::Top: TOP = std::max(TOP, (PILL.y + PILL.height) / S + MARGIN); break;
+                case Dock::EDockEdge::Left: MINX = (PILL.x + PILL.width) / S; break;
+                case Dock::EDockEdge::Right: MAXX = PILL.x / S; break;
+                default: BOTTOM = PILL.y / S - MARGIN; break;
+            }
+        }
         const bool       RIGHT_SIDE = (MONW - right) >= left;
-        const double     AREAX  = RIGHT_SIDE ? right + MARGIN : MARGIN;
-        const double     AREAW  = RIGHT_SIDE ? MONW - right - 2 * MARGIN : left - 2 * MARGIN;
+        const double     AREAX  = RIGHT_SIDE ? right + MARGIN : MINX + MARGIN;
+        const double     AREAW  = RIGHT_SIDE ? MAXX - right - 2 * MARGIN : left - MINX - 2 * MARGIN;
         const double     AREAH  = BOTTOM - TOP;
         if (AREAW < 64.0 || AREAH < 64.0)
             return; // no room beside the fan: leave it where the rules put it

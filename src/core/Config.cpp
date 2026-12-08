@@ -509,7 +509,7 @@ static void registerConfigValuesFor() {
     // the rest read by the shell's island from hdpanel's store.
     addKey(makeShared<CBoolValue>(KEY("island:enabled"), "resting the pointer on the middle of the top edge opens the island", true));
     addKey(makeShared<CIntValue>(KEY("island:delay_ms"), "how long the pointer rests on the top edge before the island opens", 120, SIntValueOptions{.min = 0, .max = 1000}));
-    addKey(makeShared<CIntValue>(KEY("island:zone_width"), "how wide the band in the middle of the top edge is that opens the island", 360, SIntValueOptions{.min = 80, .max = 1600}));
+    addKey(makeShared<CIntValue>(KEY("island:zone_width"), "how long the band along its edge is that opens the island", 360, SIntValueOptions{.min = 80, .max = 4000}));
     addKey(makeShared<CBoolValue>(KEY("island:peek"), "the island peeks out by itself on a track change, a volume change or the mic going live", true));
     addKey(makeShared<CBoolValue>(KEY("island:media"), "the island shows what is playing", true));
     addKey(makeShared<CBoolValue>(KEY("island:calendar"), "the island shows a month calendar", true));
@@ -527,11 +527,15 @@ static void registerConfigValuesFor() {
                                     "the sides each screen's island is on: screen:side pairs, comma-separated, side left, right or both (DP-1:left,DP-2:both); empty = none",
                                     Hyprlang::STRING{""}));
     addKey(makeShared<CIntValue>(KEY("sides:delay_ms"), "how long the pointer rests on that edge before the sides island opens", 120, SIntValueOptions{.min = 0, .max = 1000}));
-    addKey(makeShared<CIntValue>(KEY("sides:zone_height"), "how tall the band in the middle of that edge is that opens the sides island", 360, SIntValueOptions{.min = 80, .max = 1600}));
-    addKey(makeShared<CFloatValue>(KEY("island:position"), "where along the top edge the island's zone band and body are centred: 0 left, 1 right", 0.5F, SFloatValueOptions{.min = 0.F, .max = 1.F}));
-    addKey(makeShared<CFloatValue>(KEY("sides:position_left"), "where along the left edge the sides island's zone and body are centred: 0 top, 1 bottom", 0.5F, SFloatValueOptions{.min = 0.F, .max = 1.F}));
-    addKey(makeShared<CFloatValue>(KEY("sides:position_right"), "where along the right edge the sides island's zone and body are centred: 0 top, 1 bottom", 0.5F, SFloatValueOptions{.min = 0.F, .max = 1.F}));
-    addKey(makeShared<CStringValue>(KEY("dock:edge"), "which edge the dock sits on: bottom or top (anything else is bottom)", Hyprlang::STRING{"bottom"}));
+    addKey(makeShared<CIntValue>(KEY("sides:zone_height"), "how long the band along its edge is that opens a sides island", 360, SIntValueOptions{.min = 80, .max = 4000}));
+    addKey(makeShared<CFloatValue>(KEY("island:position"), "where along its edge the island's zone band and body are centred: 0 start, 1 end", 0.5F, SFloatValueOptions{.min = 0.F, .max = 1.F}));
+    addKey(makeShared<CFloatValue>(KEY("sides:position_left"), "where along its edge the left sides island's zone and body are centred: 0 start, 1 end", 0.5F, SFloatValueOptions{.min = 0.F, .max = 1.F}));
+    addKey(makeShared<CFloatValue>(KEY("sides:position_right"), "where along its edge the right sides island's zone and body are centred: 0 start, 1 end", 0.5F, SFloatValueOptions{.min = 0.F, .max = 1.F}));
+    addKey(makeShared<CStringValue>(KEY("dock:edge"), "which edge the dock sits on: bottom, top, left or right (anything else is bottom); left and right stand it in a column", Hyprlang::STRING{"bottom"}));
+    addKey(makeShared<CIntValue>(KEY("dock:zone_width"), "how long the stretch of the edge is, centred on the dock, where reaching the edge brings an autohidden dock out", 600, SIntValueOptions{.min = 80, .max = 4000}));
+    addKey(makeShared<CStringValue>(KEY("island:edge"), "which edge the island's zone sits on: top, bottom, left or right (anything else is top)", Hyprlang::STRING{"top"}));
+    addKey(makeShared<CStringValue>(KEY("sides:edge_left"), "which edge the left sides island's zone sits on: top, bottom, left or right (anything else is left)", Hyprlang::STRING{"left"}));
+    addKey(makeShared<CStringValue>(KEY("sides:edge_right"), "which edge the right sides island's zone sits on: top, bottom, left or right (anything else is right)", Hyprlang::STRING{"right"}));
     addKey(makeShared<CFloatValue>(KEY("dock:position"), "where along its edge the dock is centred, kept fully on the monitor: 0 start, 1 end", 0.5F, SFloatValueOptions{.min = 0.F, .max = 1.F}));
     addKey(makeShared<CStringValue>(KEY("islands:zones"),
                                     "custom islands' edge zones: ;-separated id:edge:position:width:monitors (edge top/bottom/left/right, width in px, monitors * or names joined by |); the pointer resting there posts hyprdriveedge>>ID,MONITOR",

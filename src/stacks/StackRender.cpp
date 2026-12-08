@@ -388,8 +388,8 @@ namespace Hyprdrive::Stacks {
         // icon column, clear of a hovered (blown-up), turned icon.
         const float ICONCLEAR = FAN_ICON * SCALE / 2.F * HOVER_SCALE * 1.3F + 6.F * SCALE;
         const float BARTHICK  = std::max(2.F, 1.5F * sc<float>(std::max(1, Config::getValue<int>("general:border_size")))) * SCALE;
-        const float FANCX     = sc<float>(g_popup->anchor.x + g_popup->anchor.width / 2.0) + g_popup->edgeShift;
-        const float FANBASE   = sc<float>(layout.pill.y) - FAN_GAP * SCALE;
+        const float FANCX     = g_popup->fanCx + g_popup->edgeShift;
+        const float FANBASE   = g_popup->fanBase, FANDIR = g_popup->fanDir;
 
         // THE PILE THE FAN SCROLLED INTO (user, 2026-10-08: "items in the fan
         // dropping neatly into the stack on the dock, and the reverse"). Rows
@@ -454,7 +454,7 @@ namespace Hyprdrive::Stacks {
             const auto&  P  = *g_popup;
             const size_t SL = fanRows(P);
             const auto   centre = [&](float g) {
-                return Vector2D{FANCX + FAN_SHIFT_K * std::pow(std::max(g, 0.F), FAN_SHIFT_P) * SCALE, FANBASE - FAN_STEP * SCALE * (g + 1.F) + FAN_ROW_H * SCALE / 2.F};
+                return Vector2D{FANCX + FAN_SHIFT_K * std::pow(std::max(g, 0.F), FAN_SHIFT_P) * SCALE, fanRowTop(FANBASE, FANDIR, g, SCALE) + FAN_ROW_H * SCALE / 2.F};
             };
             std::vector<Vector2D> pts;
             const float           G0 = -0.3F, G1 = sc<float>(SL) - 1.F + 0.3F;
@@ -462,7 +462,7 @@ namespace Hyprdrive::Stacks {
                 const auto C  = centre(g);
                 const auto D  = centre(g + 0.05F) - centre(g - 0.05F);
                 const auto L  = std::max(1e-3, std::hypot(D.x, D.y));
-                pts.push_back(C + Vector2D{-D.y / L, D.x / L} * ICONCLEAR); // the right-hand normal of an upward curve
+                pts.push_back(C + Vector2D{-D.y / L, D.x / L} * (ICONCLEAR * -FANDIR)); // the right-hand normal of an upward curve; the left one when the fan hangs down
             }
             const float  N    = sc<float>(P.visible.size());
             const float  E    = Hyprdrive::Motion::smoothstep(P.barAlpha);
@@ -647,7 +647,7 @@ namespace Hyprdrive::Stacks {
             const float PAD    = OVERVIEW_PILL_TAILL * SCALE;
             const float GAP    = 12.F * SCALE;
             const float MARGIN = 8.F * SCALE;
-            const float ROW0Y  = FANBASE - FAN_STEP * SCALE + FAN_ROW_H * SCALE / 2.F;
+            const float ROW0Y  = fanRowTop(FANBASE, FANDIR, 0.F, SCALE) + FAN_ROW_H * SCALE / 2.F;
             const float RIGHTX = FANCX + ICONCLEAR + BARTHICK + GAP;
             float       leftX  = 1e9F; // the labels of the bottom rows
             for (const auto& R : P.rows) {

@@ -102,6 +102,10 @@ namespace StacksDetail {
     constexpr float FAN_PAD_X    = 10.F;
     constexpr float FAN_RADIUS   = 10.F;
     constexpr float FAN_GAP      = 10.F;  // between the dock pill and the first row
+    // A fan row's top y: rows climb from `base` when `dir` < 0 (a bottom dock), hang down from it otherwise.
+    inline float fanRowTop(float base, float dir, float g, float scale) {
+        return dir < 0.F ? base - FAN_STEP * scale * (g + 1.F) : base + FAN_STEP * scale * g;
+    }
     constexpr int   FAN_FONT     = 13;
     constexpr int   FAN_LABEL_MAX = 260;  // px, unscaled: ellipsize past this
 
@@ -192,6 +196,7 @@ namespace StacksDetail {
         float               barAlpha   = 0.F;     // the scrollbar's own fade
         float               maxLabelW  = 0.F;     // the widest label the fan can show, render px (an estimate)
         float               edgeShift  = 0.F;     // how far the left-edge clamp moved the settled fan
+        float               fanCx = 0.F, fanBase = 0.F, fanDir = -1.F; // the icon column, the first row's edge and which way rows run (-1 up), as laid out
         CBox                fanBounds;            // the fan's area as drawn: the wheel and typing answer anywhere in it
         CBox                typingBounds;         // the fan's area when the query started: it keeps the keyboard while the filter shrinks the fan
         Vector2D            moreIcon;             // the "N more in Files" row's icon centre, as laid out
@@ -364,6 +369,7 @@ namespace StacksDetail {
         extern void layoutPane(SPopup& p, PHLMONITOR monitor, const CBox& pill, float progress);
         extern PHLMONITOR popupMonitorPtr();
         extern StackModel::SFanFit fanFit(const SPopup& p, PHLMONITOR monitor);
+        extern float fanDirFor(const CBox& anchor, PHLMONITOR monitor);
         extern size_t rotatedFanCapacity(const SPopup& p, const std::vector<std::string>& names, float roomL);
         extern std::vector<std::string> fanNames(const SPopup& p, size_t rows);
         extern bool chooseGrid(const SPopup& p, PHLMONITOR monitor);
