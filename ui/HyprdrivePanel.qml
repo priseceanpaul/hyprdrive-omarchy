@@ -1799,7 +1799,7 @@ Item {
           x1 = Math.max(x1, src[i].x + src[i].w); y1 = Math.max(y1, src[i].y + src[i].h)
         }
         var bw = x1 - x0, bh = y1 - y0, axis = (x0 + x1) / 2
-        var s = Math.min((w - 2 * pad) / bw, Style.space(200) / bh)
+        var s = Math.min((w - 2 * pad) / bw, Math.max(Style.space(70), Math.min(Style.space(200), flick.height * 0.38)) / bh)
         if (!(s > 0)) s = 0.05
         var ox = (w - bw * s) / 2
         var rects = []
@@ -2226,6 +2226,59 @@ Item {
         border.color: root.hairline
         readonly property var cur: ime.selected
         readonly property bool custom: !!cur && cur.kind === "custom"
+        property string askState: ""
+        property string askText: ""
+        property string tabId: ""
+        property real askSince: 0
+        Process {
+          id: askProc
+          stdout: StdioCollector {
+            waitForEnd: true
+            onStreamFinished: {
+              var d = null
+              try { d = JSON.parse(String(text || "")) } catch (e) { d = null }
+              if (d && d.ok) {
+                imeCard.askState = "running"
+                imeCard.askText = "The agent is working in a terminal - answer it there"
+                imeCard.askSince = Date.now()
+                tabPoll.restart()
+                if (root.host) root.host.close()
+              } else {
+                imeCard.askState = "failed"
+                imeCard.askText = d && d.error ? d.error : "The agent did not start"
+              }
+            }
+          }
+        }
+        Process { id: focusProc }
+        Process {
+          id: tabProc
+          command: ["herdr", "tab", "list"]
+          stdout: StdioCollector {
+            waitForEnd: true
+            onStreamFinished: {
+              try {
+                var tabs = JSON.parse(String(text || "{}")).result.tabs, best = null
+                for (var i = 0; i < tabs.length; i++) if (tabs[i].label === "claude") best = tabs[i]
+                if (!best) return
+                imeCard.tabId = best.tab_id
+                var st = best.agent_status
+                imeCard.askText = st === "working" ? "The agent is working in a terminal - answer it there"
+                  : st === "blocked" ? "The agent is waiting for you in a terminal"
+                  : st === "idle" ? "The agent is done, or waiting for you, in a terminal"
+                  : "The agent is running in a terminal"
+              } catch (e) {}
+            }
+          }
+        }
+        Timer {
+          id: tabPoll
+          interval: 2000; repeat: true; triggeredOnStart: true
+          onTriggered: {
+            if (imeCard.askState !== "running" || Date.now() - imeCard.askSince > 600000) { stop(); return }
+            if (!tabProc.running) tabProc.running = true
+          }
+        }
         Column {
           id: imeCol
           anchors.left: parent.left
@@ -2504,9 +2557,35 @@ Item {
             placeholder: "Ask the agent to add..."
             clearOnAccept: true
             onAccepted: function(v) {
-              if (v === "" || !imeCard.cur) return
-              root.runCtl(["islands-ask", imeCard.cur.id, v], false)
-              root.showToast("Asking the agent...")
+              if (v === "" || !imeCard.cur || root.ctlPath === "" || askProc.running) return
+              imeCard.askState = "starting"
+              imeCard.askText = "Starting the agent..."
+              imeCard.tabId = ""
+              askProc.command = [root.ctlPath, "islands-ask", imeCard.cur.id, v]
+              askProc.running = true
+            }
+          }
+          Row {
+            visible: imeCard.askText !== ""
+            spacing: Style.space(10)
+            Text {
+              textFormat: Text.PlainText
+              anchors.verticalCenter: parent.verticalCenter
+              width: Math.min(implicitWidth, imeCol.width - (showBtn.visible ? showBtn.width + Style.space(10) : 0))
+              wrapMode: Text.WordWrap
+              text: imeCard.askText
+              color: imeCard.askState === "failed" ? root.urgent : root.dim
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.caption
+            }
+            GhostButton {
+              id: showBtn
+              visible: imeCard.askState === "running"
+              label: "Show"
+              onActivated: {
+                focusProc.command = imeCard.tabId !== "" ? ["herdr", "tab", "focus", imeCard.tabId] : ["omarchy-launch-or-focus-tui", "herdr"]
+                focusProc.running = true
+              }
             }
           }
         }
