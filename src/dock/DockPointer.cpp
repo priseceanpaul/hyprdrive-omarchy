@@ -18,6 +18,7 @@ void feedPointerMotion(const Vector2D& delta) {
 
         auto&      R   = g_reveal[MONITOR->m_id];
         const auto BOX = MONITOR->logicalBox();
+        const SDockScope dockScope{MONITOR};
 
         // Pressure does not carry: leave the barrier, or the monitor, and the
         // push starts again from zero.
@@ -129,6 +130,7 @@ bool pillContains(PHLMONITOR monitor, const Vector2D& point) {
 }
 
 SDropHit dropCellAt(PHLMONITOR monitor, const Vector2D& point, bool folderOffer) {
+    const SDockScope dockScope{monitor};
     using DockDropModel::ECell;
     SDropHit hit;
     if (!pillContains(monitor, point))
@@ -413,6 +415,7 @@ static bool clickImpl(PHLMONITOR monitor, const Vector2D& point, bool shift, boo
 }
 
 int dropIndexAt(PHLMONITOR monitor, const Vector2D& point) {
+    const SDockScope dockScope{monitor};
     if (!monitor)
         return -1;
 
@@ -436,6 +439,7 @@ int dropIndexAt(PHLMONITOR monitor, const Vector2D& point) {
 // Where a dragged STACK would land among the stacks: the same midpoint rule as
 // dropIndexAt, over the stack cells only. -1 off the pill.
 int stackDropIndexAt(PHLMONITOR monitor, const Vector2D& point) {
+    const SDockScope dockScope{monitor};
     if (!monitor)
         return -1;
     const auto LAYOUT = layout(monitor);

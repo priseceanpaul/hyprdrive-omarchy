@@ -39,6 +39,7 @@ namespace Hyprdrive::DockRoom {
         if (!W || T->floating() || Fullscreen::controller()->isFullscreen(W))
             return;
         const auto MONITOR = W->m_monitor.lock();
+        const Dock::SDockScope dockScope{MONITOR};
         const CBox PILL    = Dock::roomPillGlobal(MONITOR);
         if (PILL.w < 1 || PILL.h < 1)
             return;
@@ -47,9 +48,9 @@ namespace Hyprdrive::DockRoom {
         // adopt Hyprland's tiling setting"). Two stacked tiles sit the upper's
         // bottom gaps_in plus the lower's top gaps_in apart, border to border;
         // the window box excludes its border, so add that once.
-        static auto PGAPSIN = CConfigValue<Config::IComplexConfigValue>("general:gaps_in");
-        static auto PBORDER = CConfigValue<Config::INTEGER>("general:border_size");
-        const auto* GAPSIN  = sc<Config::CCssGapData*>(PGAPSIN.ptr());
+        static auto PGAPSIN = CConfigValue<::Config::IComplexConfigValue>("general:gaps_in");
+        static auto PBORDER = CConfigValue<::Config::INTEGER>("general:border_size");
+        const auto* GAPSIN  = sc<::Config::CCssGapData*>(PGAPSIN.ptr());
         const bool   VERT   = Dock::dockVertical();
         const double GAP    = std::max<double>(0.0, (GAPSIN ? (VERT ? GAPSIN->m_left + GAPSIN->m_right : GAPSIN->m_bottom + GAPSIN->m_top) : 0) + std::max<int64_t>(0, *PBORDER));
         const auto   EDGE   = Dock::dockEdge();

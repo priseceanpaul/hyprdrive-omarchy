@@ -2302,6 +2302,7 @@ namespace Hyprdrive::Mosaic {
             // out of that band instead -- one tile gap above the pill, the gap
             // DockRoom leaves -- and centres in what is left.
             if (const auto MON = SPACE->workspace() ? SPACE->workspace()->m_monitor.lock() : PHLMONITOR{}) {
+                const Dock::SDockScope dockScope{MON};
                 const CBox PILL = Dock::roomPillGlobal(MON);
                 if (PILL.w >= 1 && PILL.h >= 1) {
                     static auto  PBORDER = CConfigValue<::Config::INTEGER>("general:border_size");

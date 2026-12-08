@@ -98,6 +98,7 @@ CBox hoverBox(const CBox& iconBox, float scale) {
 // palette -- inside a loop over every icon of every monitor every frame (user,
 // 2026-09-14). They do not vary within a pass.
 void renderRunningDot(PHLMONITOR monitor, const SLayout& layout, const SItem& item, const STally& tally, int dotSize, const CHyprColor& dotColor) {
+    const SDockScope dockScope{monitor};
     const float SCALE = std::max(monitor->m_scale, 0.01F);
     const float SIZE  = std::max(1.F, sc<float>(dotSize) * SCALE);
     // The dots sit on the icon's side towards the dock's edge: below it, or in a column beside it.
@@ -422,6 +423,7 @@ std::string tooltipSubject(const SItem& item) {
 // the overview opened and came back as it closed). renderTooltip, later in the
 // frame, sets what they label; they follow it a frame behind, inside its fade.
 static void renderTooltipPeek(PHLMONITOR monitor) {
+    const SDockScope dockScope{monitor};
     if (g_tip.name.empty() || g_tip.peek.empty() || g_tip.monitor != monitor->m_id)
         return;
     const float T = tooltipProgress();
@@ -1089,6 +1091,7 @@ float dragGlow(PHLMONITOR monitor, const SLayout& layout, const Vector2D& mouse)
 // open stack, a drag of one of its icons or files, a window dragged at it.
 // `mouse` is monitor-local render px (MOUSELOCAL).
 static bool dockInUse(PHLMONITOR monitor, const SLayout& layout, const Vector2D& mouse) {
+    const SDockScope dockScope{monitor};
     if (layout.pill.empty())
         return false;
     const CBox reach = withEdgeMargin(monitor, layout.pill);
@@ -1101,6 +1104,7 @@ static bool dockInUse(PHLMONITOR monitor, const SLayout& layout, const Vector2D&
 }
 
 float dragGlow(PHLMONITOR monitor, const SLayout& layout, const Vector2D& mouse) {
+    const SDockScope dockScope{monitor};
     if (!g_flight.windowDragActive || layout.pill.empty())
         return 0.F;
 
@@ -1172,6 +1176,7 @@ static void liftAway(CBox& box, float lift) {
 
 // `IB` risen `up` px out of the dock's edge (monitor-local render px): a square icon box.
 static CBox edgeRiseBox(PHLMONITOR monitor, const CBox& IB, float up) {
+    const SDockScope dockScope{monitor};
     const float W = sc<float>(monitor->m_size.x * monitor->m_scale), H = sc<float>(monitor->m_size.y * monitor->m_scale);
     switch (dockEdge()) {
         case EDockEdge::Top: return CBox{IB.x, up - IB.height, IB.width, IB.height};
@@ -1256,6 +1261,7 @@ bool renderStackPeek(PHLMONITOR monitor) {
 }
 
 void render(PHLMONITOR monitor) {
+    const SDockScope dockScope{monitor};
     // Y6/Y8. Retire what has run its course before anything asks whether the
     // dock still needs frames.
     std::erase_if(g_flight.bounces, [](const SBounce& b) { return elapsedMs(b.startedAt) >= HOP_MS; });

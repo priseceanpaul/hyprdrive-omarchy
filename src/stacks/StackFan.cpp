@@ -333,6 +333,7 @@ namespace StacksDetail {
     // can never disagree: the same function fills both, exactly as renderMenu
     // does for the context plate.
     void layoutFan(SPopup& p, PHLMONITOR monitor, const CBox& pill, float progress) {
+        const Dock::SDockScope dockScope{monitor};
         const float SCALE = std::max(monitor->m_scale, 0.01F);
         // The fan opens away from the dock's edge: up from a bottom dock, down from a top one, and
         // beside a side dock with its icon column clear of the pill.
@@ -592,6 +593,7 @@ namespace StacksDetail {
     // Which way the fan's rows run: -1 climbs (a bottom dock), 1 hangs down (a top dock). A side
     // dock's fan runs towards the half of the screen with more room.
     float fanDirFor(const CBox& anchor, PHLMONITOR monitor) {
+        const Dock::SDockScope dockScope{monitor};
         switch (Dock::dockEdge()) {
             case Dock::EDockEdge::Top: return 1.F;
             case Dock::EDockEdge::Left:

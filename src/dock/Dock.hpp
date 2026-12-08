@@ -2,6 +2,7 @@
 
 #include "DockDropModel.hpp"
 #include "MotionTimings.hpp"
+#include "Mirror.hpp"
 
 #include "globals.hpp"
 
@@ -484,6 +485,20 @@ CBox roomPillGlobal(PHLMONITOR monitor);
 // dock:edge: the screen edge the pill stands on, and a unit step from it into the screen.
 enum class EDockEdge { Bottom, Top, Left, Right };
 EDockEdge dockEdge();
+// islands:mirror: the monitor the dock is being asked about is mirrored, so dockEdge()/dockPosition() give its
+// effective pair. Set for a scope by each per-monitor entry point; outside one the dock is unmirrored.
+inline bool g_dockMirror = false;
+struct SDockScope {
+    bool prev;
+    explicit SDockScope(const PHLMONITOR& monitor) : prev(g_dockMirror) {
+        g_dockMirror = Hyprdrive::Mirror::mirrored(monitor);
+    }
+    ~SDockScope() {
+        g_dockMirror = prev;
+    }
+    SDockScope(const SDockScope&)            = delete;
+    SDockScope& operator=(const SDockScope&) = delete;
+};
 inline bool dockVertical() {
     const auto E = dockEdge();
     return E == EDockEdge::Left || E == EDockEdge::Right;

@@ -12,6 +12,7 @@
 namespace Hyprdrive::Stacks::Pane {
 
     SPaneLayout layout(PHLMONITOR monitor, const CBox& anchor, const CBox& pill, size_t items, float progress, bool leaving) {
+        const Dock::SDockScope dockScope{monitor};
         SPaneLayout out;
         const float S     = std::max(monitor->m_scale, 0.01F);
         const float MONW  = sc<float>(monitor->m_size.x) * S;

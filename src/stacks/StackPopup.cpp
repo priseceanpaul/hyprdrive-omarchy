@@ -215,6 +215,7 @@ namespace StacksDetail {
         constexpr double MARGIN = 16.0;
         const double     MONW   = MON->m_size.x;
         // Clear of the dock's pill, whichever edge it stands on.
+        const Dock::SDockScope dockScope{MON};
         const auto       PILL   = Dock::layout(MON).pill;
         double           TOP    = std::max(0.0, sc<double>(OvInternal::overviewTopChromeBottomL(MON) - sc<float>(MON->m_position.y))) + MARGIN;
         double           BOTTOM = MON->m_size.y - MARGIN, MINX = 0.0, MAXX = MONW;

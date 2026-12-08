@@ -25,6 +25,7 @@
 #include "OverviewChrome.hpp"
 
 #include "HotCorner.hpp"
+#include "Mirror.hpp"
 #include "HotCornerModel.hpp"
 
 #include "Config.hpp"
@@ -506,13 +507,17 @@ namespace Hyprdrive::HotCorner {
         // The monitor whose outer island edge (island:edge, top by default) the pointer is on, within the middle band.
         PHLMONITOR islandMonitor(const Vector2D& point, double reach) {
             const double HALF = std::max(40, Config::getValue<int>(KEY_ISLAND_WIDTH)) / 2.0 + reach;
-            const EEdge  EDGE = edgeNamed(Config::getValue<std::string>(KEY_ISLAND_EDGE), EEdge::Top);
+            const auto   NAME = Config::getValue<std::string>(KEY_ISLAND_EDGE);
+            const double POS  = std::clamp(Config::getValue<float>(KEY_ISLAND_POS), 0.F, 1.F);
             for (const auto& M : State::monitorState()->monitors()) {
                 if (!M || !M->m_enabled)
                     continue;
-                const auto BOX = M->logicalBox();
+                // islands:mirror: this monitor's effective edge and position.
+                const bool   MIR  = Mirror::mirrored(M);
+                const EEdge  EDGE = edgeNamed(Mirror::edge(MIR, NAME), EEdge::Top);
+                const auto   BOX  = M->logicalBox();
                 if (!BOX.containsPoint(point) || !nearEdge(BOX, point, EDGE, EDGE_PX + reach) ||
-                    std::abs(alongEdge(point, EDGE) - bandCentre(BOX, EDGE, std::clamp(Config::getValue<float>(KEY_ISLAND_POS), 0.F, 1.F))) > HALF)
+                    std::abs(alongEdge(point, EDGE) - bandCentre(BOX, EDGE, Mirror::position(MIR, NAME, POS))) > HALF)
                     continue;
                 return outerEdge(M, EDGE, alongEdge(point, EDGE)) ? M : nullptr;
             }
@@ -664,14 +669,16 @@ namespace Hyprdrive::HotCorner {
 
         // The monitor whose outer edge the pointer is on, within the zone's band (as islandMonitor does for the top).
         PHLMONITOR zoneMonitor(const SZone& z, const Vector2D& point) {
-            const EEdge EDGE = edgeNamed(z.edge, EEdge::Top);
             for (const auto& M : State::monitorState()->monitors()) {
                 if (!M || !M->m_enabled || std::ranges::none_of(z.monitors, [&](const std::string& n) { return n == "*" || n == M->m_name; }))
                     continue;
                 const auto BOX = M->logicalBox();
                 if (!BOX.containsPoint(point))
                     continue;
-                const double MID = bandCentre(BOX, EDGE, z.pos);
+                // islands:mirror: this monitor's effective edge and position.
+                const bool   MIR  = Mirror::mirrored(M);
+                const EEdge  EDGE = edgeNamed(Mirror::edge(MIR, z.edge), EEdge::Top);
+                const double MID  = bandCentre(BOX, EDGE, Mirror::position(MIR, z.edge, z.pos));
                 if (!nearEdge(BOX, point, EDGE, EDGE_PX) || std::abs(alongEdge(point, EDGE) - MID) > z.width / 2.0)
                     continue;
                 if (outerEdge(M, EDGE, alongEdge(point, EDGE)))

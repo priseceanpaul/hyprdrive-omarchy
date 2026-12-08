@@ -540,6 +540,7 @@ static void registerConfigValuesFor() {
     addKey(makeShared<CStringValue>(KEY("islands:zones"),
                                     "custom islands' edge zones: ;-separated id:edge:position:width:monitors (edge top/bottom/left/right, width in px, monitors * or names joined by |); the pointer resting there posts hyprdriveedge>>ID,MONITOR",
                                     Hyprlang::STRING{"power:top:0.85:160:*"}));
+    addKey(makeShared<CBoolValue>(KEY("islands:mirror"), "on a screen right of the screens' common centre, the dock and the island zones are flipped sideways: top/bottom positions p become 1 - p, left and right swap; the sides are not mirrored", true));
     addKey(makeShared<CBoolValue>(KEY("dock:grow"), "the autohidden dock grows out of the bottom edge on the island's spring, instead of sliding", true));
     addKey(makeShared<CBoolValue>(KEY("dock:island_style"), "the dock sits on the bottom edge like the island on the top one: square below, ears into the edge", false));
     addKey(makeShared<CBoolValue>(KEY("gestures:keep_swipe"),

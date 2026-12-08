@@ -49,7 +49,7 @@ float edgeMargin() {
 }
 
 float dockPosition() {
-    return std::clamp(Config::getValue<float>(KEY_POSITION), 0.F, 1.F);
+    return sc<float>(Hyprdrive::Mirror::position(g_dockMirror, Config::getValue<std::string>(KEY_EDGE), std::clamp(Config::getValue<float>(KEY_POSITION), 0.F, 1.F)));
 }
 
 // The pill's extent across its edge: its height on a horizontal dock, its width on a vertical one.
@@ -64,6 +64,7 @@ static void slideBy(CBox& box, double d) {
 
 // The pill's reach, grown by the margin on its edge side (it still counts as on the pill).
 CBox withEdgeMargin(PHLMONITOR monitor, CBox box) {
+    const SDockScope dockScope{monitor};
     const double M = edgeMargin() * monitor->m_scale;
     switch (dockEdge()) {
         case EDockEdge::Top: box.y -= M; box.height += M; break;
@@ -88,6 +89,7 @@ bool atDockEdge(const CBox& box, const Vector2D& p, double band) {
 
 // dock:zone_width: the pointer is within that band along the edge, centred on the pill.
 bool inDockZone(PHLMONITOR monitor, const Vector2D& p) {
+    const SDockScope dockScope{monitor};
     const bool   V      = dockVertical();
     const double SCALE  = std::max<double>(monitor->m_scale, 0.01);
     double       centre = dockPosition() * (V ? monitor->m_size.y : monitor->m_size.x);
@@ -117,6 +119,7 @@ float revealProgress(const SReveal& r) {
 
 // 0 = fully out, 1 = fully tucked past its edge.
 float hiddenFraction(PHLMONITOR monitor) {
+    const SDockScope dockScope{monitor};
     if (!monitor)
         return 0.F;
 
@@ -143,6 +146,7 @@ float hiddenFraction(PHLMONITOR monitor) {
 // layout() below so the HIT TEST and the RENDER can never disagree about where
 // the pill is -- which is the whole bug X77 fixes.
 double slideOffsetPx(PHLMONITOR monitor, double pillHeight) {
+    const SDockScope dockScope{monitor};
     if (!monitor)
         return 0.0;
 
@@ -153,6 +157,7 @@ double slideOffsetPx(PHLMONITOR monitor, double pillHeight) {
 // Grown rather than slid: out of its edge, from a third of its length and no
 // thickness, as the island drops from the top. Icons scale about the pill's centre.
 void growLayout(PHLMONITOR monitor, SLayout& out, float hidden) {
+    const SDockScope dockScope{monitor};
     const CBox   REST   = out.pill;
     const double P      = std::clamp(1.0 - hidden, 0.0, 1.0);
     const bool   V      = dockVertical();
@@ -180,6 +185,7 @@ void growLayout(PHLMONITOR monitor, SLayout& out, float hidden) {
 
 // The pill WHERE IT IS, not where it rests. Empty once it is fully away.
 CBox slidPill(PHLMONITOR monitor) {
+    const SDockScope dockScope{monitor};
     auto pill = baseLayout(monitor).pill;
     const float F = hiddenFraction(monitor);
     if (pill.empty() || F >= 1.F)
@@ -195,6 +201,7 @@ CBox slidPill(PHLMONITOR monitor) {
 }
 
 bool autohideAnimating(PHLMONITOR monitor) {
+    const SDockScope dockScope{monitor};
     if (!monitor)
         return false;
 
@@ -353,6 +360,7 @@ bool arrangeAnimating(MONITORID id) {
 }
 
 SLayout buildBaseLayout(PHLMONITOR monitor) {
+    const SDockScope dockScope{monitor};
     SLayout out;
 
     if (!monitor || !onMonitor(monitor) || monitor->m_size.x < 1 || monitor->m_size.y < 1)
@@ -437,6 +445,7 @@ SLayout buildBaseLayout(PHLMONITOR monitor) {
 }
 
 const SLayout& baseLayout(PHLMONITOR monitor) {
+    const SDockScope dockScope{monitor};
     // An output that is not there has no pill, and it must not get a cache row
     // either -- MONITOR_INVALID is a key a real output could later be handed.
     static const SLayout EMPTY;
@@ -489,6 +498,7 @@ const SLayout& baseLayout(PHLMONITOR monitor) {
 }
 
 void updateAutohide(PHLMONITOR monitor, const STally& tally) {
+    const SDockScope dockScope{monitor};
     if (!monitor)
         return;
 
@@ -678,7 +688,7 @@ void updateAutohide(PHLMONITOR monitor, const STally& tally) {
 }
 
 EDockEdge dockEdge() {
-    const auto E = Config::getValue<std::string>(KEY_EDGE);
+    const auto E = Hyprdrive::Mirror::edge(g_dockMirror, Config::getValue<std::string>(KEY_EDGE));
     return E == "top" ? EDockEdge::Top : E == "left" ? EDockEdge::Left : E == "right" ? EDockEdge::Right : EDockEdge::Bottom;
 }
 
@@ -710,6 +720,7 @@ bool onMonitor(PHLMONITOR monitor) {
 }
 
 SLayout layout(PHLMONITOR monitor) {
+    const SDockScope dockScope{monitor};
     SLayout out = monitor ? arranged(monitor->m_id, baseLayout(monitor)) : baseLayout(monitor);
     if (out.pill.empty())
         return out;

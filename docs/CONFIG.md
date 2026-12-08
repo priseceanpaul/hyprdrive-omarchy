@@ -344,6 +344,7 @@ Prefix: `plugin:hyprdrive:islands:`
 
 | key | type | default | range | description |
 | --- | --- | --- | --- | --- |
+| `mirror` | bool | `true` |  | on a screen right of the screens' common centre (axis = (min left x + max right x) / 2), the dock and the island zones are flipped sideways: top/bottom positions p become 1 - p, left and right swap; the sides are not mirrored; one screen is never mirrored |
 | `zones` | string | `"power:top:0.85:160:*"` |  | custom islands' edge zones: ;-separated id:edge:position:width:monitors (edge top/bottom/left/right, width in px, monitors * or names joined by \|); the pointer resting there posts hyprdriveedge>>ID,MONITOR |
 
 ## `gestures`

@@ -211,6 +211,7 @@ namespace Hyprdrive::Mosaic {
         const auto MON = State::monitorState()->query().vec(p).run();
         if (!MON || !Hyprdrive::Config::getValue<bool>("plugin:hyprdrive:dock:autohide"))
             return false;
+        const Hyprdrive::Dock::SDockScope dockScope{MON};
         const auto L = Hyprdrive::Dock::layout(MON);
         if (L.pill.width < 1 || L.pill.height < 1)
             return false; // away: no dock up

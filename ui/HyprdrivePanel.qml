@@ -70,6 +70,9 @@ Item {
   property string query: ""
   property int navDirection: 1
   property string toastText: ""
+  // The Islands map's selection and its clipboard live here: the island's own cards show under the map while "island" is selected.
+  property string islandSel: ""
+  property var islandClip: null
   property int gestureIndex: 0
   property var gestureDraft: null
   property bool gestureDirty: false
@@ -181,11 +184,12 @@ Item {
       showToast("Every dock app has its own icon again")
       return
     }
-    runCtl(["reset", sec.group], true)
+    var groups = sec.groups || [sec.group]
+    for (var gi = 0; gi < groups.length; gi++) runCtl(["reset", groups[gi]], true)
     var next = Object.assign({}, pending)
     for (var key in defaults) {
       var m = metaFor(key)
-      if (m && m.group === sec.group) next[key] = defaults[key]
+      if (m && groups.indexOf(m.group) >= 0) next[key] = defaults[key]
     }
     // The Keybinds section's own switches come back with the next dump.
     if (sec.group === "keybinds")
@@ -1617,6 +1621,7 @@ Item {
     property bool clearOnAccept: false
     readonly property string current: ifdInput.text
     signal accepted(string value)
+    function focusInput() { ifdInput.forceActiveFocus(); ifdInput.selectAll() }
     implicitWidth: Style.space(160)
     implicitHeight: Style.space(30)
     radius: Style.space(8)
@@ -1706,10 +1711,13 @@ Item {
       property var guides: []
       property bool wantReload: false
       property bool cmdOpen: false
+      property int editIdx: -1
+      readonly property bool mirrorOn: Model.asBool(root.k("plugin:hyprdrive:islands:mirror", true))
       readonly property real pad: Style.space(26)
-      readonly property var geo: computeGeo(screens, width)
+      readonly property var geo: computeGeo(screens, width, mirrorOn)
       readonly property var pills: buildPills(list, geo)
       readonly property var selected: byId(sel)
+      readonly property var editItem: selected && selected.items && editIdx >= 0 ? selected.items[editIdx] || null : null
       readonly property var kindColor: ({
         dock: root.accent,
         notch: root.fg,
@@ -1724,7 +1732,8 @@ Item {
         loadProc.command = [root.ctlPath, "islands-get"]
         loadProc.running = true
       }
-      Component.onCompleted: { reload(); monProc.running = true }
+      onSelChanged: { editIdx = -1; cmdOpen = false; root.islandSel = sel }
+      Component.onCompleted: { reload(); monProc.running = true; root.islandSel = sel }
       Connections {
         target: root
         function onCtlPathChanged() { ime.reload() }
@@ -1780,20 +1789,22 @@ Item {
         })
         write(next)
       }
-      function computeGeo(scr, w) {
+      // The mirror rule (the same in the compositor and the shell): the axis is the middle of every
+      // screen's span; a screen whose centre is right of it is mirrored.
+      function computeGeo(scr, w, mirror) {
         var src = scr.length ? scr : [{ name: "", x: 0, y: 0, w: 1920, h: 1080 }]
         var x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9
         for (var i = 0; i < src.length; i++) {
           x0 = Math.min(x0, src[i].x); y0 = Math.min(y0, src[i].y)
           x1 = Math.max(x1, src[i].x + src[i].w); y1 = Math.max(y1, src[i].y + src[i].h)
         }
-        var bw = x1 - x0, bh = y1 - y0
+        var bw = x1 - x0, bh = y1 - y0, axis = (x0 + x1) / 2
         var s = Math.min((w - 2 * pad) / bw, Style.space(200) / bh)
         if (!(s > 0)) s = 0.05
         var ox = (w - bw * s) / 2
         var rects = []
         for (var j = 0; j < src.length; j++)
-          rects.push({ name: src[j].name, x: ox + (src[j].x - x0) * s, y: pad + (src[j].y - y0) * s, w: src[j].w * s, h: src[j].h * s, s: s, rw: src[j].w, rh: src[j].h })
+          rects.push({ name: src[j].name, x: ox + (src[j].x - x0) * s, y: pad + (src[j].y - y0) * s, w: src[j].w * s, h: src[j].h * s, s: s, rw: src[j].w, rh: src[j].h, mir: !!mirror && src[j].x + src[j].w / 2 > axis + 0.5 })
         return { rects: rects, height: bh * s + 2 * pad }
       }
       function buildPills(items, g) {
@@ -1801,11 +1812,18 @@ Item {
         for (var i = 0; i < items.length; i++) {
           var it = items[i], all = !it.monitors || it.monitors.length === 0 || it.monitors.indexOf("*") >= 0
           for (var j = 0; j < g.rects.length; j++)
-            if (all || it.monitors.indexOf(g.rects[j].name) >= 0)
-              out.push({ id: it.id, kind: it.kind, name: it.name, edge: it.edge, pos: it.position, zone: it.zone > 0 ? it.zone : (it.width || 160), enabled: it.enabled, r: g.rects[j] })
+            if (all || it.monitors.indexOf(g.rects[j].name) >= 0) {
+              var mir = g.rects[j].mir && it.kind !== "sides"
+              out.push({ id: it.id, kind: it.kind, name: it.name, edge: dispEdge(it.edge, mir), pos: dispPos(it.edge, it.position, mir), mir: mir,
+                         zone: it.zone > 0 ? it.zone : (it.width || 160), enabled: it.enabled, r: g.rects[j] })
+            }
         }
         return out
       }
+      // A mirrored copy swaps left and right and flips a top or bottom position; both are their own inverse,
+      // so the same two functions turn a stored value into a drawn one and back.
+      function dispEdge(edge, mir) { return mir ? (edge === "left" ? "right" : edge === "right" ? "left" : edge) : edge }
+      function dispPos(edge, pos, mir) { return mir && (edge === "top" || edge === "bottom") ? 1 - pos : pos }
       function clamp01(v) { return Math.max(0, Math.min(1, v)) }
       function edgeLen(edge) {
         var src = screens.length ? screens : [{ w: 1920, h: 1080 }], m = 0
@@ -1813,12 +1831,13 @@ Item {
         return Math.max(40, Math.round(m))
       }
       function alongLen(q, edge) { return edge === "left" || edge === "right" ? q.r.rh : q.r.rw }
-      // 0, quarters and 1, plus the centre and both ends of every other island on this edge.
+      // 0, quarters and 1, plus the centre and both ends of every other island on this edge of this screen,
+      // as drawn there (a mirrored screen's copies sit mirrored).
       function snapPts(p, edge) {
         var pts = [0, 0.25, 0.5, 0.75, 1]
         for (var i = 0; i < pills.length; i++) {
           var q = pills[i]
-          if (q.id === p.id || q.edge !== edge) continue
+          if (q.id === p.id || q.edge !== edge || q.r.name !== p.r.name) continue
           var h = q.zone / (2 * alongLen(q, edge))
           pts.push(q.pos - h, q.pos, q.pos + h)
         }
@@ -1844,13 +1863,13 @@ Item {
             var t = nearest(pos + cand[k], pts, tol)
             if (t !== null && (hit === null || Math.abs(t - pos - cand[k]) < Math.abs(shift))) { hit = t; shift = t - pos - cand[k] }
           }
-          if (hit !== null) { pos = clamp01(pos + shift); g = [hit] }
+          if (hit !== null) { pos = clamp01(pos + shift); g = [dispPos(edge, hit, p.mir)] }
         }
         dragId = p.id
         dragKind = p.kind
-        dragEdge = edge
+        dragEdge = dispEdge(edge, p.mir)
         dragZone = p.zone
-        dragPos = pos
+        dragPos = dispPos(edge, pos, p.mir)
         guides = g
       }
       // An end of the bar follows the pointer; the zone grows or shrinks about its centre.
@@ -1859,20 +1878,20 @@ Item {
         var f = (horiz ? at.x - r.x : at.y - r.y) / (horiz ? r.w : r.h), g = []
         if (snap) {
           var t = nearest(f, snapPts(p, p.edge), 8 / (horiz ? r.w : r.h))
-          if (t !== null) { f = t; g = [t] }
+          if (t !== null) { f = t; g = [dispPos(p.edge, t, p.mir)] }
         }
         var real = horiz ? r.rw : r.rh
         dragId = p.id
         dragKind = p.kind
-        dragEdge = p.edge
-        dragPos = p.pos
+        dragEdge = dispEdge(p.edge, p.mir)
+        dragPos = dispPos(p.edge, p.pos, p.mir)
         guides = g
         dragZone = Math.max(p.kind === "custom" ? 40 : 80, Math.min(real, Math.round(2 * Math.abs(f - p.pos) * real)))
       }
       function guideLines() {
         var out = [], horiz = dragEdge === "top" || dragEdge === "bottom"
         for (var i = 0; i < geo.rects.length; i++) for (var j = 0; j < guides.length; j++) {
-          var r = geo.rects[i], f = guides[j]
+          var r = geo.rects[i], f = dispPos(dragEdge, guides[j], r.mir && dragKind !== "sides")
           out.push(horiz ? { x: r.x + f * r.w, y: r.y, w: 1, h: r.h, vert: true } : { x: r.x, y: r.y + f * r.h, w: r.w, h: 1, vert: false })
         }
         return out
@@ -1895,11 +1914,116 @@ Item {
         sel = ""
         write(list.filter(function(e) { return e.id !== id }))
       }
+      function nextId() {
+        var n = 1
+        while (byId("custom-" + n)) n++
+        return "custom-" + n
+      }
+      function uniqueName(base) {
+        var name = base, n = 2
+        while (list.some(function(e) { return e.name === name })) name = base + " " + n++
+        return name
+      }
+      function cloneOf(v) { return JSON.parse(JSON.stringify(v === undefined ? null : v)) }
+      // A new custom island like `src`, at `at` along its edge, carrying `items`.
+      function spawn(src, at, items) {
+        var zone = src.zone > 0 ? src.zone : (src.width || 160)
+        var entry = { id: nextId(), name: uniqueName(src.name + " copy"), kind: "custom", edge: src.edge,
+                      position: Math.max(0, Math.min(1, at)), width: zone, zone: zone,
+                      monitors: src.kind === "custom" && src.monitors ? src.monitors.slice() : ["*"], enabled: true, items: items }
+        write(list.concat([entry]))
+        sel = entry.id
+      }
+      function duplicateIsland(id) {
+        var e = byId(id)
+        if (!e) return
+        if (e.kind === "custom") spawn(e, e.position + 0.1 <= 1 ? e.position + 0.1 : e.position - 0.1, cloneOf(e.items || []))
+        else spawn(e, e.position, [])
+      }
+      function copyIsland(id) {
+        var e = byId(id)
+        if (!e) return
+        root.islandClip = { entry: cloneOf(e), items: e.kind === "custom" ? cloneOf(e.items || []) : [] }
+        root.showToast(e.name + " copied")
+      }
+      function pasteIsland() {
+        var c = root.islandClip, cur = selected
+        if (!c) return
+        if (c.item && cur && cur.kind === "custom") patch(cur.id, { items: (cur.items || []).concat([cloneOf(c.item)]) })
+        else if (c.entry) {
+          var e = c.entry
+          spawn(e, e.position + 0.1 <= 1 ? e.position + 0.1 : e.position - 0.1, cloneOf(c.items || []))
+        }
+      }
+      function turnOff(id) {
+        var e = byId(id)
+        if (!e) return
+        if (e.kind === "custom") removeIsland(id)
+        else patch(id, { enabled: false })
+      }
+      function islandAct(id, what) {
+        var e = byId(id)
+        if (!e) return
+        sel = id
+        if (what === "edit") Qt.callLater(function() { if (e.kind === "custom") imeName.focusInput() })
+        else if (what === "duplicate") duplicateIsland(id)
+        else if (what === "copy") copyIsland(id)
+        else if (what === "paste") pasteIsland()
+        else if (what === "toggle") patch(id, { enabled: !e.enabled })
+        else if (what === "remove") turnOff(id)
+      }
+      function islandMenu(e) {
+        var out = [{ value: "edit", label: "Edit", note: "" }, { value: "duplicate", label: "Duplicate", note: "" }, { value: "copy", label: "Copy", note: "" }]
+        if (root.islandClip) out.push({ value: "paste", label: "Paste", note: "" })
+        out.push({ value: "toggle", label: e.enabled ? "Disable" : "Enable", note: "" })
+        out.push({ value: "remove", label: e.kind === "custom" ? "Remove" : "Turn off", note: "" })
+        return out
+      }
+      function openMenu(pill) {
+        var e = byId(pill.modelData.id)
+        if (e) menuLayer.openFor(pill, islandMenu(e), "", "plain", function(v) { islandAct(e.id, v) })
+      }
+      // Items: copy and duplicate keep a private clone; paste lands after the row.
+      function copyItem(i) {
+        var cur = selected
+        if (cur && cur.items && cur.items[i]) root.islandClip = { item: cloneOf(cur.items[i]) }
+      }
+      function insertAfter(i, items) {
+        editIdx = -1
+        var cur = selected, all = cur ? (cur.items || []).slice() : []
+        if (!cur || items.length === 0) return
+        all.splice.apply(all, [i + 1, 0].concat(items))
+        patch(cur.id, { items: all })
+      }
+      function duplicateItem(i) {
+        var cur = selected
+        if (cur && cur.items && cur.items[i]) insertAfter(i, [cloneOf(cur.items[i])])
+      }
+      function pasteItemAfter(i) {
+        var c = root.islandClip
+        if (!c) return
+        insertAfter(i, c.item ? [cloneOf(c.item)] : cloneOf(c.items || []))
+      }
+      function moveItemTo(i, j) {
+        editIdx = -1
+        var cur = selected, items = cur ? (cur.items || []).slice() : []
+        j = Math.max(0, Math.min(items.length - 1, j))
+        if (j === i || i < 0 || i >= items.length) return
+        items.splice(j, 0, items.splice(i, 1)[0])
+        patch(cur.id, { items: items })
+      }
+      function replaceItem(i, it) {
+        var cur = selected, items = cur ? (cur.items || []).slice() : []
+        if (i < 0 || i >= items.length) return
+        items[i] = it
+        patch(cur.id, { items: items })
+      }
       function addItem(it) {
         var cur = selected
         if (cur) patch(cur.id, { items: (cur.items || []).concat([it]) })
       }
       function moveItem(i, by) {
+        editIdx = -1
         var cur = selected, items = cur ? (cur.items || []).slice() : []
         var j = i + by
         if (j < 0 || j >= items.length) return
@@ -1907,20 +2031,21 @@ Item {
         patch(cur.id, { items: items })
       }
       function dropItem(i) {
+        editIdx = -1
         var cur = selected, items = cur ? (cur.items || []).slice() : []
         items.splice(i, 1)
         patch(cur.id, { items: items })
       }
+      // Chips are independent: each lights only when named, and none lit means every screen.
       function monitorOn(cur, name) {
-        return cur.monitors.indexOf("*") >= 0 || cur.monitors.indexOf(name) >= 0
+        return cur.monitors.indexOf("*") < 0 && cur.monitors.indexOf(name) >= 0
       }
       function toggleMonitor(cur, name) {
-        var names = screens.map(function(s) { return s.name })
-        var now = cur.monitors.indexOf("*") >= 0 ? names.slice() : cur.monitors.slice()
+        var now = cur.monitors.indexOf("*") >= 0 ? [] : cur.monitors.slice()
         var at = now.indexOf(name)
         if (at >= 0) now.splice(at, 1)
         else now.push(name)
-        patch(cur.id, { monitors: now.length === 0 || now.length === names.length ? ["*"] : now })
+        patch(cur.id, { monitors: now.length === 0 ? ["*"] : now })
       }
       function pluginName(id) {
         for (var i = 0; i < IslandHost.plugins.length; i++) if (IslandHost.plugins[i].id === id) return IslandHost.plugins[i].name
@@ -1959,11 +2084,13 @@ Item {
             Text {
               textFormat: Text.PlainText
               anchors.centerIn: parent
-              text: parent.modelData.name
+              text: parent.modelData.name + (parent.modelData.mir ? "  (mirrored)" : "")
               color: root.faint
               font.family: root.fontFamily
               font.pixelSize: Style.font.caption
             }
+            // Under every pill (they sit above it): a click on bare screen lets go of the selection.
+            MouseArea { anchors.fill: parent; onClicked: ime.sel = "" }
           }
         }
         Repeater {
@@ -1991,8 +2118,8 @@ Item {
             id: pill
             required property var modelData
             readonly property bool dragging: ime.dragId === modelData.id
-            readonly property string edge: dragging ? ime.dragEdge : modelData.edge
-            readonly property real pos: dragging ? ime.dragPos : modelData.pos
+            readonly property string edge: dragging ? ime.dispEdge(ime.dragEdge, modelData.mir) : modelData.edge
+            readonly property real pos: dragging ? ime.dispPos(ime.dragEdge, ime.dragPos, modelData.mir) : modelData.pos
             readonly property real zone: dragging || (ime.dragId !== "" && ime.dragKind === "sides" && modelData.kind === "sides") ? ime.dragZone : modelData.zone
             readonly property bool horiz: edge === "top" || edge === "bottom"
             readonly property real edgeMini: horiz ? modelData.r.w : modelData.r.h
@@ -2001,6 +2128,7 @@ Item {
             readonly property real cy: horiz ? (edge === "top" ? modelData.r.y : modelData.r.y + modelData.r.h) : modelData.r.y + Math.max(barLen / 2, Math.min(modelData.r.h - barLen / 2, pos * modelData.r.h))
             readonly property real grip: Math.min(Style.space(8), barLen / 3)
             property bool moved: false
+            property bool armed: false
             property point pressAt
             width: horiz ? barLen : Style.space(20)
             height: horiz ? Style.space(20) : barLen
@@ -2039,10 +2167,16 @@ Item {
                 y: pill.horiz ? 0 : off
                 width: pill.horiz ? (end ? pill.grip : pill.width - 2 * pill.grip) : pill.width
                 height: pill.horiz ? pill.height : (end ? pill.grip : pill.height - 2 * pill.grip)
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                preventStealing: true
                 cursorShape: end ? (pill.horiz ? Qt.SizeHorCursor : Qt.SizeVerCursor) : (pill.dragging ? Qt.ClosedHandCursor : Qt.OpenHandCursor)
-                onPressed: function(m) { pill.pressAt = mapToItem(mapItem, m.x, m.y); pill.moved = false }
+                onPressed: function(m) {
+                  if (m.button !== Qt.LeftButton) return
+                  pill.pressAt = mapToItem(mapItem, m.x, m.y); pill.moved = false; pill.armed = true
+                }
+                onCanceled: { pill.armed = false; if (pill.moved) ime.drop() }
                 onPositionChanged: function(m) {
-                  if (!pressed) return
+                  if (!pressed || !pill.armed) return
                   var at = mapToItem(mapItem, m.x, m.y)
                   if (!pill.moved && Math.abs(at.x - pill.pressAt.x) + Math.abs(at.y - pill.pressAt.y) < 5) return
                   pill.moved = true
@@ -2050,9 +2184,12 @@ Item {
                   if (end) ime.resizeTo(pill.modelData, at, snap)
                   else ime.dragTo(pill.modelData, at, snap)
                 }
-                onReleased: {
+                onReleased: function(m) {
+                  if (m.button === Qt.RightButton) { ime.sel = pill.modelData.id; ime.openMenu(pill); return }
+                  if (!pill.armed) return
+                  pill.armed = false
                   if (pill.moved) ime.drop()
-                  else ime.sel = ime.sel === pill.modelData.id ? "" : pill.modelData.id
+                  else ime.sel = pill.modelData.id
                 }
               }
             }
@@ -2101,6 +2238,7 @@ Item {
               width: parent.width - toggleRow.width - Style.space(10)
               height: Style.space(30)
               IslandField {
+                id: imeName
                 visible: imeCard.custom
                 anchors.fill: parent
                 text: imeCard.cur ? imeCard.cur.name : ""
@@ -2125,11 +2263,19 @@ Item {
                 checked: imeCard.cur ? imeCard.cur.enabled : false
                 onToggled: ime.patch(imeCard.cur.id, { enabled: !imeCard.cur.enabled })
               }
-              GhostButton {
-                visible: imeCard.custom
-                label: "Delete"; glyph: ""; danger: true
-                onActivated: ime.removeIsland(imeCard.cur.id)
-              }
+            }
+          }
+
+          Flow {
+            width: parent.width
+            spacing: Style.space(8)
+            GhostButton { label: "Edit"; onActivated: ime.islandAct(imeCard.cur.id, "edit") }
+            GhostButton { label: "Duplicate"; onActivated: ime.islandAct(imeCard.cur.id, "duplicate") }
+            GhostButton { label: "Copy"; onActivated: ime.islandAct(imeCard.cur.id, "copy") }
+            GhostButton { visible: !!root.islandClip; label: "Paste"; onActivated: ime.islandAct(imeCard.cur.id, "paste") }
+            GhostButton {
+              label: imeCard.custom ? "Remove" : "Turn off"; danger: true
+              onActivated: ime.islandAct(imeCard.cur.id, "remove")
             }
           }
 
@@ -2177,7 +2323,7 @@ Item {
                 model: ime.screens
                 Rectangle {
                   required property var modelData
-                  readonly property bool sel: !!imeCard.cur && imeCard.cur.monitors.indexOf("*") < 0 && ime.monitorOn(imeCard.cur, modelData.name)
+                  readonly property bool sel: !!imeCard.cur && ime.monitorOn(imeCard.cur, modelData.name)
                   width: monText.implicitWidth + Style.space(22); height: Style.space(26); radius: height / 2
                   color: sel ? root.accent : Qt.rgba(root.fg.r, root.fg.g, root.fg.b, 0.08)
                   Text { id: monText; anchors.centerIn: parent; textFormat: Text.PlainText; text: parent.modelData.name; color: parent.sel ? root.bg : root.fg; font.family: root.fontFamily; font.pixelSize: Style.font.caption }
@@ -2199,10 +2345,38 @@ Item {
                 id: itemRow
                 required property var modelData
                 required property int index
+                property real lift: 0
                 width: imeCol.width
                 height: Style.space(30)
+                z: lift !== 0 ? 5 : 0
+                transform: Translate { y: itemRow.lift }
+                // Drag the grip up or down to reorder; rows are 30 high with 10 between.
+                Text {
+                  id: itemGrip
+                  anchors.verticalCenter: parent.verticalCenter
+                  width: Style.space(20)
+                  text: "\u2261"
+                  color: root.faint
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.body
+                  MouseArea {
+                    property real y0: 0
+                    anchors.fill: parent
+                    preventStealing: true
+                    cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                    onPressed: function(m) { y0 = mapToItem(imeCol, m.x, m.y).y }
+                    onPositionChanged: function(m) { if (pressed) itemRow.lift = mapToItem(imeCol, m.x, m.y).y - y0 }
+                    onReleased: {
+                      var by = Math.round(itemRow.lift / Style.space(40))
+                      itemRow.lift = 0
+                      if (by !== 0) ime.moveItemTo(itemRow.index, itemRow.index + by)
+                    }
+                    onCanceled: itemRow.lift = 0
+                  }
+                }
                 Text {
                   id: itemKind
+                  anchors.left: itemGrip.right
                   anchors.verticalCenter: parent.verticalCenter
                   width: Style.space(70)
                   text: ime.itemKind(itemRow.modelData)
@@ -2224,11 +2398,62 @@ Item {
                   id: itemTools
                   anchors.right: parent.right
                   anchors.verticalCenter: parent.verticalCenter
+                  IslandTool { glyph: "\uf040"; onActivated: ime.editIdx = ime.editIdx === itemRow.index ? -1 : itemRow.index }
+                  IslandTool { glyph: "\uf24d"; onActivated: ime.duplicateItem(itemRow.index) }
+                  IslandTool { glyph: "\uf0c5"; onActivated: ime.copyItem(itemRow.index) }
+                  IslandTool { glyph: "\uf0ea"; live: !!root.islandClip && !(root.islandClip.entry && (root.islandClip.items || []).length === 0); onActivated: ime.pasteItemAfter(itemRow.index) }
                   IslandTool { glyph: ""; live: itemRow.index > 0; onActivated: ime.moveItem(itemRow.index, -1) }
                   IslandTool { glyph: ""; live: itemRow.index < (imeCard.cur.items || []).length - 1; onActivated: ime.moveItem(itemRow.index, 1) }
                   IslandTool { glyph: ""; danger: true; onActivated: ime.dropItem(itemRow.index) }
                 }
               }
+            }
+
+            Column {
+              visible: ime.editIdx >= 0 && !!ime.editItem
+              width: parent.width
+              spacing: Style.space(8)
+              Text {
+                text: "Editing the " + (ime.editItem ? ime.itemKind(ime.editItem).toLowerCase() : "") + " item"
+                color: root.dim
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.caption
+              }
+              Row {
+                visible: !!ime.editItem && ime.editItem.type === "command"
+                spacing: Style.space(6)
+                IslandField { id: edIcon; width: Style.space(70); placeholder: "Icon"; text: ime.editItem && ime.editItem.type === "command" ? ime.editItem.icon || "" : "" }
+                IslandField { id: edLabel; width: Style.space(130); placeholder: "Label"; text: ime.editItem && ime.editItem.type === "command" ? ime.editItem.label || "" : "" }
+                IslandField { id: edExec; width: Math.max(Style.space(160), imeCol.width - Style.space(70 + 130 + 70 + 24)); placeholder: "Command"; text: ime.editItem && ime.editItem.type === "command" ? ime.editItem.exec || "" : "" }
+                GhostButton {
+                  label: "Save"; emphasis: true
+                  onActivated: {
+                    if (edExec.current.trim() === "") return
+                    ime.replaceItem(ime.editIdx, { type: "command", icon: edIcon.current.trim(), label: edLabel.current.trim(), exec: edExec.current.trim() })
+                  }
+                }
+              }
+              Row {
+                visible: !!ime.editItem && ime.editItem.type === "widget"
+                spacing: Style.space(6)
+                IslandField { id: edSrc; width: Style.space(260); placeholder: "file.qml"; text: ime.editItem && ime.editItem.type === "widget" ? ime.editItem.src || "" : "" }
+                GhostButton {
+                  label: "Save"; emphasis: true
+                  onActivated: if (edSrc.current.trim() !== "") ime.replaceItem(ime.editIdx, { type: "widget", src: edSrc.current.trim() })
+                }
+              }
+              GhostButton {
+                id: edChoice
+                visible: !!ime.editItem && (ime.editItem.type === "action" || ime.editItem.type === "plugin")
+                label: ime.editItem ? ime.itemKind(ime.editItem) + ": " + ime.itemLabel(ime.editItem) : ""
+                onActivated: {
+                  var kind = ime.editItem.type, opts = ime.addOptions().filter(function(o) { return o.value.indexOf(kind + ":") === 0 })
+                  menuLayer.openFor(edChoice, opts, kind + ":" + (kind === "action" ? ime.editItem.action : ime.editItem.id), "plain", function(v) {
+                    ime.replaceItem(ime.editIdx, kind === "action" ? { type: "action", action: v.substring(7) } : { type: "plugin", id: v.substring(7) })
+                  })
+                }
+              }
+              GhostButton { label: "Done"; onActivated: ime.editIdx = -1 }
             }
 
             GhostButton {
@@ -4145,8 +4370,8 @@ Item {
             spacing: Style.space(16)
             transform: Translate { y: page.slide }
 
-            Repeater {
-              model: root.pageCards
+            Component {
+              id: cardDelegate
               Item {
                 id: cardItem
                 required property var modelData
@@ -4225,6 +4450,15 @@ Item {
                   }
                 }
               }
+            }
+            Repeater {
+              model: root.pageCards
+              delegate: cardDelegate
+            }
+            // The island's own cards, while it is selected on the map.
+            Repeater {
+              model: root.query === "" && root.shownSection === "islands" && root.islandSel === "island" ? Schema.islandCards : []
+              delegate: cardDelegate
             }
 
             // Search found nothing: say so, softly.

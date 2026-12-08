@@ -32,6 +32,41 @@
 
 var P = "plugin:hyprdrive:"
 
+// The island's own cards: not a page of their own, shown on the Islands page
+// under the map while the island is selected (and found by search there).
+var islandCards = [
+  { title: "Opening", rows: [
+    { type: "toggle", key: P + "island:enabled", label: "Island",
+      desc: "Rest the pointer on the middle of the top edge and the island opens. Moving away closes it. Never over a fullscreen window." },
+    { type: "slider", key: P + "island:delay_ms", label: "Rest time", min: 0, max: 1000, step: 20, unit: "ms", when: "islandOn",
+      desc: "How long the pointer rests on the edge before the island opens." },
+    { type: "slider", key: P + "island:zone_width", label: "Edge width", min: 80, max: 4000, step: 20, unit: "px", when: "islandOn",
+      desc: "How much of the middle of the top edge opens it." },
+    { type: "toggle", key: P + "island:peek", label: "Peek on its own", when: "islandOn",
+      desc: "It peeks out for a moment when the track changes, the volume changes or the microphone goes live." },
+    { type: "toggle", key: P + "island:notices", label: "Notifications in the notch", when: "islandOn",
+      desc: "Notifications drop out of the notch instead of the top-right corner, fullscreen windows included. Off, they use the corner as before." }
+  ]},
+  { title: "Contents", rows: [
+    { type: "toggle", key: P + "island:media", label: "Now playing", when: "islandOn",
+      desc: "Cover art, the track and the player's controls." },
+    { type: "toggle", key: P + "island:calendar", label: "Calendar", when: "islandOn",
+      desc: "This month beside the clock. Scroll it to move a month." },
+    { type: "toggle", key: P + "island:clock_24h", label: "24-hour clock", when: "islandOn" },
+    { type: "toggle", key: P + "island:border", label: "Border", when: "islandOn",
+      desc: "Outline the island, ears and all, in the theme's border colour; the dock too while it is in Island style." },
+    { type: "toggle", key: P + "island:plugins", label: "Plugin panels", when: "islandOn",
+      desc: "A row of your plugins' panels. Click one to open or close it; scroll over the row to step through them." },
+    { type: "slider", key: P + "island:scale", label: "Size", min: 0.8, max: 1.5, step: 0.05, fmt: "percent", when: "islandOn" },
+    { type: "slider", key: P + "island:speed", label: "Grow speed", min: 0.25, max: 4, step: 0.05, fmt: "percent",
+      desc: "How fast it grows and shrinks, on its spring. The dock grows on the same spring." }
+  ]},
+  { title: "Plugins", rows: [
+    { type: "islandPlugins", key: P + "island:hidden", label: "Plugins on the island", when: "islandOn",
+      desc: "Which of your plugins have an icon in the island. Open the island once and they are listed here." }
+  ]}
+];
+
 var sections = [
   {
     id: "general", title: "General", icon: "\uf013", group: "general",
@@ -126,10 +161,12 @@ var sections = [
     ]
   },
   {
-    id: "islands", title: "Islands", icon: "\uf0c8", group: "islands",
+    id: "islands", title: "Islands", icon: "\uf0c8", group: "islands", groups: ["islands", "island"],
     subtitle: "Every shape on the screen border, and where it sits.",
     cards: [
       { title: "Map", rows: [
+        { type: "toggle", key: P + "islands:mirror", label: "Mirror on the other screens",
+          desc: "On the screens right of the middle of the whole desktop, every island sits as in a mirror: a top or bottom one at the other end of its edge, a left one on the right edge. The sides keep their own layout." },
         { type: "islandsMap", label: "Islands",
           desc: "The dock, on the bottom border's middle; the island, on the top border's middle; the two sides, growing on a carried window to show the other screens; and any islands you add. Drag one along its border to move it, click it to change it." }
       ]}
@@ -343,42 +380,6 @@ var sections = [
           desc: "The theme colour over the dock, the app drawer and menus. True Glass keys Omarchy's menus down to 3%." },
         { type: "slider", key: P + "crystal_backdrop_dim", label: "Overview darkening", min: 0, max: 0.9, step: 0.01, fmt: "percent",
           desc: "How much the overview darkens the wallpaper behind its cards." }
-      ]}
-    ]
-  },
-  {
-    id: "island", title: "Island", icon: "\uf10b", group: "island",
-    subtitle: "The notch that drops from the top of the screen.",
-    cards: [
-      { title: "Opening", rows: [
-        { type: "toggle", key: P + "island:enabled", label: "Island",
-          desc: "Rest the pointer on the middle of the top edge and the island opens. Moving away closes it. Never over a fullscreen window." },
-        { type: "slider", key: P + "island:delay_ms", label: "Rest time", min: 0, max: 1000, step: 20, unit: "ms", when: "islandOn",
-          desc: "How long the pointer rests on the edge before the island opens." },
-        { type: "slider", key: P + "island:zone_width", label: "Edge width", min: 80, max: 4000, step: 20, unit: "px", when: "islandOn",
-          desc: "How much of the middle of the top edge opens it." },
-        { type: "toggle", key: P + "island:peek", label: "Peek on its own", when: "islandOn",
-          desc: "It peeks out for a moment when the track changes, the volume changes or the microphone goes live." },
-        { type: "toggle", key: P + "island:notices", label: "Notifications in the notch", when: "islandOn",
-          desc: "Notifications drop out of the notch instead of the top-right corner, fullscreen windows included. Off, they use the corner as before." }
-      ]},
-      { title: "Contents", rows: [
-        { type: "toggle", key: P + "island:media", label: "Now playing", when: "islandOn",
-          desc: "Cover art, the track and the player's controls." },
-        { type: "toggle", key: P + "island:calendar", label: "Calendar", when: "islandOn",
-          desc: "This month beside the clock. Scroll it to move a month." },
-        { type: "toggle", key: P + "island:clock_24h", label: "24-hour clock", when: "islandOn" },
-        { type: "toggle", key: P + "island:border", label: "Border", when: "islandOn",
-          desc: "Outline the island, ears and all, in the theme's border colour; the dock too while it is in Island style." },
-        { type: "toggle", key: P + "island:plugins", label: "Plugin panels", when: "islandOn",
-          desc: "A row of your plugins' panels. Click one to open or close it; scroll over the row to step through them." },
-        { type: "slider", key: P + "island:scale", label: "Size", min: 0.8, max: 1.5, step: 0.05, fmt: "percent", when: "islandOn" },
-        { type: "slider", key: P + "island:speed", label: "Grow speed", min: 0.25, max: 4, step: 0.05, fmt: "percent",
-          desc: "How fast it grows and shrinks, on its spring. The dock grows on the same spring." }
-      ]},
-      { title: "Plugins", rows: [
-        { type: "islandPlugins", key: P + "island:hidden", label: "Plugins on the island", when: "islandOn",
-          desc: "Which of your plugins have an icon in the island. Open the island once and they are listed here." }
       ]}
     ]
   },
@@ -691,8 +692,9 @@ function search(query) {
   for (var s = 0; s < sections.length; s++) {
     var sec = sections[s]
     var rows = []
-    for (var c = 0; c < sec.cards.length; c++) {
-      var card = sec.cards[c]
+    var cards = sec.id === "islands" ? sec.cards.concat(islandCards) : sec.cards
+    for (var c = 0; c < cards.length; c++) {
+      var card = cards[c]
       for (var r = 0; r < card.rows.length; r++) {
         var row = card.rows[r]
         var hay = (row.label + " " + (row.desc || "") + " " + card.title + " " + sec.title).toLowerCase()

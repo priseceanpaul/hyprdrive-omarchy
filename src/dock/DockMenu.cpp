@@ -650,6 +650,7 @@ std::vector<SRow> infoRows(const SItem& item) {
 // the only way to learn that is to build the texture. Doing both here is what
 // keeps the hit-test boxes and the pixels the user sees the same numbers.
 void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OPENP) {
+    const SDockScope dockScope{monitor};
     if (!monitor || M.monitor != monitor->m_id)
         return;
 

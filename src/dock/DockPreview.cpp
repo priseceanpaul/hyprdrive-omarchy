@@ -398,6 +398,7 @@ SPanelRows panelRows(PHLMONITOR monitor, const std::vector<PHLWINDOW>& windows) 
 // One cell per window, each keeping its window's aspect, in rows past half
 // the screen's width (panelRows).
 CBox panelTarget(PHLMONITOR monitor, const SLayout& layout, const std::vector<PHLWINDOW>& windows, const CBox& anchor) {
+    const SDockScope dockScope{monitor};
     const float SCALE = std::max(monitor->m_scale, 0.01F);
     const auto  ROWS  = panelRows(monitor, windows);
     const float NROWS = sc<float>(std::max<size_t>(1, ROWS.counts.size()));
@@ -726,6 +727,7 @@ static void drawPreviewCell(PHLMONITOR monitor, const PHLWINDOW& WINDOW, const C
 // outlives the hover so that it can animate AWAY instead of blinking out.
 void renderHoverPreview(PHLMONITOR monitor, const SLayout& layout, const CBox& anchor, const std::string& wmClass, const std::string& desktopId,
                         const std::string& scratchpadName, const Time::steady_tp& now) {
+    const SDockScope dockScope{monitor};
     auto       windows = panelWindows(wmClass, desktopId, scratchpadName);
     const bool WANT    = !windows.empty();
 
@@ -1112,6 +1114,7 @@ bool panelNeedsFramesOn(const PHLMONITOR& monitor) {
 // leaves the band or whose box this function has not been handed. Being wrong
 // here is a STALE ROW on screen, so every unknown resolves that way.
 std::optional<CBox> dockDamageRegion(PHLMONITOR monitor, const SLayout& layout) {
+    const SDockScope dockScope{monitor};
     if (!monitor)
         return std::nullopt;
 
